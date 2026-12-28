@@ -30,7 +30,7 @@ const assert = require("node:assert/strict");
   const click = async (name) => {
     if (
       ["Телефоны", "Прокси", "Журнал"].includes(name) &&
-      page.viewportSize().width <= 1000
+      page.viewportSize().width <= 860
     )
       await btn("Меню").click();
     await btn(name).click();
@@ -127,8 +127,22 @@ const assert = require("node:assert/strict");
             },
           ],
         });
-      if (["/api/pool", "/api/templates"].includes(p))
-        return route.fulfill({ json: [] });
+      if (p === "/api/pool")
+        return route.fulfill({
+          json: [
+            {
+              id: "12345678",
+              host: "proxy.example.org",
+              title: "Берлин",
+              type: "socks5",
+              port: 1080,
+              region: "DE",
+              phones: [],
+              seen: { ip: "192.0.2.45", time: 1710000000 },
+            },
+          ],
+        });
+      if (p === "/api/templates") return route.fulfill({ json: [] });
       if (p.endsWith("/screen"))
         return route.fulfill({
           contentType: "image/png",
@@ -213,7 +227,7 @@ const assert = require("node:assert/strict");
             document.documentElement.scrollWidth - innerWidth,
           ]);
         const nodes = document.querySelectorAll(
-          ".metric,.phone-card>.row, .fields,.field, [data-slot=dialog-content], .form-end, .viewer-tools, [data-slot=select-trigger], [data-slot=select-item], [data-slot=select-content],.tab, .viewer-body, .controls,nav, .option,.note,.log-sidebar,.event-row,.event-tools,.calendar,.level-choice",
+          ".metric,.px-grid,.phone-card>.row, .fields,.field, [data-slot=dialog-content], .form-end, .viewer-tools, [data-slot=select-trigger], [data-slot=select-item], [data-slot=select-content],.tab, .viewer-body, .controls,nav, .option,.note,.log-sidebar,.event-row,.event-tools,.calendar,.level-choice",
         );
         for (const node of nodes) {
           const { x, y, width, height } = node.getBoundingClientRect();
@@ -270,7 +284,8 @@ const assert = require("node:assert/strict");
     const compact = await dimensions();
     assert.ok(
       large.every((size, i) => size > compact[i]),
-      "The large preset must increase title, navigation, metrics and preview sizes",
+      "The large preset must increase title, navigation, metrics and preview sizes " +
+        JSON.stringify({ large, compact }),
     );
     await page.keyboard.press("Escape");
     assert.equal(await scale(), "large");
@@ -376,8 +391,12 @@ const assert = require("node:assert/strict");
         await inspect("list");
         await click("Плитки");
         await click("Прокси");
+        await page.locator(".px-grid").waitFor();
         await inspect("proxy");
-        await click("Назначить прокси");
+        await click("Добавить прокси");
+        await inspect("add proxy");
+        await click("Отмена");
+        await click("Назначить");
         await inspect("assign");
         await click("Отмена");
         await click("Журнал");

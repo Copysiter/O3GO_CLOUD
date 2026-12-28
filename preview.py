@@ -78,7 +78,7 @@ def isolate(work):
     panel.pool.FILE = work / "pool.json"
     panel.library.DIR = work / "library"
     panel.files.FILES = work / "files"
-    panel.knowledge.DOCS = work / "knowledge"
+    panel.knowledge.DOCS = ROOT / "docs"
     panel.knowledge.NOTES = work / "notes"
     panel.checks.DIR = work / "reports"
     panel.archives.store.path = work / "archive"

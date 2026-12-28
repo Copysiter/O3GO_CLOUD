@@ -1,6 +1,7 @@
 """Group, tags, note, language and time zone of a phone. Kept on the server, survives a reset."""
 import json
 import re
+import threading
 
 import device
 from proxies import UserError
@@ -8,6 +9,38 @@ from proxies import UserError
 EMPTY = {"group": "", "tags": [], "note": "", "timezone": "", "locale": "", "idle": 0}
 ZONE = re.compile(r"[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}")
 LOCALE = re.compile(r"[a-z]{2,3}-[A-Z]{2}")
+group_lock = threading.Lock()
+
+
+def groups():
+    """Keep explicitly created groups even before their first phone is added."""
+    try:
+        return json.loads((device.STATE / "groups.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+
+
+def save_group(value, remove=False):
+    name = line(value, 40, "Группа") if isinstance(value, str) else ""
+    if not name:
+        raise UserError("Введите название группы")
+    with group_lock:
+        saved = groups()
+        assigned = {read(p["name"])["group"] for p in device.phones()}
+        if remove:
+            if name not in saved or name in assigned:
+                raise UserError("Удалить можно только пустую группу")
+            saved.remove(name)
+        else:
+            if any(g.casefold() == name.casefold() for g in [*saved, *assigned]):
+                raise UserError("Такая группа уже есть")
+            saved.append(name)
+        device.STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path = device.STATE / "groups.json"
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps(saved, ensure_ascii=False), encoding="utf-8")
+        temp.replace(path)
+    return name
 
 
 def read(name):

@@ -88,6 +88,8 @@ async function main() {
           },
         });
       if (pathname === "/api/phones") return route.fulfill({ json: phones });
+      if (pathname === "/api/navigation")
+        return route.fulfill({ json: { archives: 0, groups: [] } });
       if (pathname === "/api/metrics")
         return route.fulfill({
           json: {

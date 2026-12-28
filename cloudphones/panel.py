@@ -635,6 +635,13 @@ class Handler(BaseHTTPRequestHandler):
                     device.touch(name)
                     return self.reply(200, {"name": name})
             raise Forbidden()
+        if self.path == "/api/navigation":
+            self.need("view")
+            result = {"groups": meta.groups()}
+            if "archive" in self.who["perms"]:
+                with archives.guard:
+                    result["archives"] = sum(1 for _ in archives.store.items())
+            return self.reply(200, result)
         if self.path == "/api/metrics":
             self.need("view")
             return self.reply(200, runtime.metrics(HERE))
@@ -796,6 +803,13 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(size))
         if not isinstance(body, dict):
             raise UserError("Ожидается объект JSON")
+        if self.path == "/api/groups":
+            self.need("view")
+            self.need("settings")
+            remove = body.get("remove") is True
+            name = meta.save_group(body.get("name"), remove)
+            self.record("удалил группу" if remove else "создал группу", name)
+            return self.reply(200, {"ok": True})
         if self.path == "/api/events":
             if not self.admin() or body.get("action") != "clear":
                 raise Forbidden()
@@ -896,6 +910,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"ok": True})
         if self.path == "/api/pool":
             self.need("proxy")
+            if "preview" in body:
+                return self.reply(200, pool.add(body["preview"], body.get("type"), preview=True))
+            if "save" in body:
+                saved = pool.save_profile(body["save"], create_lock, available)
+                self.record("сохранил прокси", saved["id"])
+                return self.reply(200, saved)
             if "add" in body:
                 added = pool.add(body["add"], body.get("type"))
                 self.record("добавил прокси в список")

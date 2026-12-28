@@ -124,7 +124,7 @@ export function Toast({ notice, onClose }) {
   const Icon = notice.error ? CircleAlert : Check
   return (
     <div
-      className="fixed bottom-5 left-1/2 z-[100] flex w-max max-w-[94vw] -translate-x-1/2 items-center gap-2 rounded-xl border border-input bg-popover px-4 py-2.5 shadow-lg"
+      className="panel-notice fixed bottom-5 left-1/2 z-[100] flex w-max max-w-[94vw] -translate-x-1/2 items-center gap-2 rounded-xl border border-input bg-popover px-4 py-2.5 shadow-lg"
       role={notice.error ? 'alert' : 'status'}
     >
       <Icon className={notice.error ? 'text-destructive' : 'text-good'} />

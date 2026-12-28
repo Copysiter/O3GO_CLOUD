@@ -268,30 +268,35 @@ export function Checks({ phones, me, notify, refresh }) {
   }
   return (
     <section className="grid gap-4 min-w-0" aria-label="Проверки приложений">
-      <div className="action-strip">
+      <div className="row justify-between flex-wrap">
+        <h1>Проверки</h1>
         <div className="row">
           <IconButton icon={RefreshCw} label="Обновить отчёты" onClick={reload} />
-          <span className="text-sub">
-            {current ? 'Временных телефонов · ' + running : 'Хранятся последние 20 отчётов'}
-          </span>
+          <Button
+            variant="primary"
+            icon={Play}
+            title={
+              current ? 'Дождитесь окончания текущей проверки' : 'Выбрать приложение и сценарии проверки'
+            }
+            disabled={!!current || !data}
+            onClick={() => setModal({ action: 'new' })}
+          >
+            Новая проверка
+          </Button>
         </div>
-        <Button
-          variant="primary"
-          icon={Play}
-          title={current ? 'Дождитесь окончания текущей проверки' : 'Выбрать приложение и сценарии проверки'}
-          disabled={!!current || !data}
-          onClick={() => setModal({ action: 'new' })}
-        >
-          Новая проверка
-        </Button>
       </div>
+      {data?.reports.length > 0 && (
+        <p className="helper">
+          {current ? 'Временных телефонов · ' + running : 'Хранятся последние 20 отчётов'}
+        </p>
+      )}
       <Message error={!!error}>{error || (!data ? 'Загружаем отчёты…' : '')}</Message>
       {data && !data.reports.length && (
         <div className="panel text-center py-12 px-4">
           <div className="iconbox mx-auto mb-3">
             <FlaskConical />
           </div>
-          <h2 className="font-medium">Здесь появятся отчёты</h2>
+          <h2 className="font-medium">Проверок пока нет</h2>
           <p className="helper mt-1 mx-auto max-w-md">
             Запустите сборку из библиотеки на временных телефонах. В отчёте сохранятся снимки экранов, сбои и
             замечания к интерфейсу.

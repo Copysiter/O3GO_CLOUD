@@ -67,12 +67,61 @@ async function run() {
     await text("demo-google");
     await page.waitForTimeout(300);
     await screenshot("devices");
-    await click("Прокси");
-    await click("Список прокси");
-    await click("Добавить прокси");
-    await page.locator("#lines").fill("203.0.113.31:4000\n203.0.113.32:4000");
+    const rail = page.locator(".rail");
+    const header = page.locator(".bar");
+    assert.equal(
+      await rail.evaluate((el) => getComputedStyle(el).position),
+      "fixed",
+    );
+    assert.ok(Math.abs((await rail.boundingBox()).width - 1366 * 0.16) < 1);
+    assert.equal((await header.boundingBox()).height, 73);
+    assert.equal(await header.locator(".subnav button svg").count(), 3);
+    assert.equal(await page.locator(".rail-brand .brand-mark path").count(), 3);
+    await page.setViewportSize({ width: 1366, height: 490 });
+    const bounds = async () =>
+      Promise.all(
+        [rail, page.locator(".rail-brand"), page.locator(".rail-bottom")].map(
+          (el) => el.boundingBox(),
+        ),
+      );
+    const initial = await bounds();
+    assert.equal((await header.boundingBox()).height, 64);
+    await page.evaluate(() => {
+      window.scrollTo(0, document.body.scrollHeight);
+      document.querySelector(".rail nav").scrollTop = 500;
+    });
+    assert.ok(
+      await page.evaluate(
+        () => scrollY > 0 && document.querySelector(".rail nav").scrollTop > 0,
+      ),
+    );
+    assert.deepEqual(await bounds(), initial);
+    await click("Свернуть меню");
+    assert.equal((await rail.boundingBox()).width, 72);
+    await click("Развернуть меню");
+    await page.setViewportSize({ width: 1366, height: 840 });
+    await click("Создать группу телефонов");
+    await field("group", "Новая");
     await save();
-    await text("SOCKS5 203.0.113.31:4000");
+    await click("Группа Новая");
+    await click("Удалить пустую группу");
+    await role("button", "Группа Новая").waitFor({ state: "detached" });
+    await click("Создать группу телефонов");
+    await field("group", "Стенд");
+    await role("switch", "demo-root").click();
+    await save();
+    await click("Группа Стенд");
+    assert.equal(await page.locator(".phone-card").count(), 1);
+    await text("demo-root");
+    await click("Устройства");
+    await text("demo-google");
+    await click("Прокси");
+    await click("Свободные");
+    await click("Импорт");
+    await page.locator("#lines").fill("203.0.113.31:4000\n203.0.113.32:4000");
+    await text("Новых — 2 · повторов — 0");
+    await click("Добавить");
+    await page.getByText("203.0.113.31:4000").first().waitFor();
     await click("Проверить все");
     await page.getByText("Проверено 2 · Ошибок 0").waitFor();
     await click("Телефоны");
@@ -96,11 +145,62 @@ async function run() {
     assert.ok(group.every((x) => x.android === "14" && x.google));
     await click("Устройства");
     await click("Выбрать");
+    const bulk = page.locator(".bulk");
+    await text("Отметьте телефоны");
+    await bulk.getByRole("checkbox").click();
+    await text("Выбрано 5");
+    await bulk.getByRole("checkbox").click();
     await page.getByRole("checkbox", { name: "Выбрать series-01" }).click();
+    assert.equal(
+      await bulk.getByRole("checkbox").getAttribute("aria-checked"),
+      "mixed",
+    );
+    await screenshot("bulk-grid");
+    await click("Перенести выбранные в архив");
+    await page.getByRole("dialog").waitFor();
+    await page.keyboard.press("Escape");
+    for (const width of [320, 375, 768, 1366]) {
+      await page.setViewportSize({ width, height: width < 500 ? 710 : 840 });
+      const box = await bulk.boundingBox();
+      assert.ok(
+        box.height < 60 &&
+          box.x >= 0 &&
+          box.x + box.width <= width &&
+          box.y + box.height < page.viewportSize().height,
+        JSON.stringify({ width, box }),
+      );
+      if (width === 375) {
+        await screenshot("bulk-phone");
+        const notice = await page
+          .locator(".panel-notice")
+          .first()
+          .boundingBox({ timeout: 300 })
+          .catch(() => null);
+        if (notice) assert.ok(notice.y + notice.height < box.y);
+        await click("Ещё");
+        await role("menuitem", "Добавить метку").waitFor();
+        await screenshot("bulk-menu-phone");
+        await page.keyboard.press("Escape");
+      }
+    }
     await click("Список");
     await page.getByRole("checkbox", { name: "Выбрать series-02" }).click();
     await click("Ещё");
-    await pick("Действие", "Добавить метку");
+    await role("menuitem", "Добавить метку").waitFor();
+    assert.equal(await page.locator(".batch-menu [role=group]").count(), 4);
+    await screenshot("bulk-menu");
+    await role("menuitem", "Назначить прокси").click();
+    await pick("Подключение", "SOCKS5 203.0.113.31:4000");
+    assert.equal(
+      await page
+        .locator(".batch-plans b")
+        .getByText("SOCKS5 203.0.113.31:4000")
+        .count(),
+      2,
+    );
+    await click("Отмена");
+    await click("Ещё");
+    await role("menuitem", "Добавить метку").click();
     await field("tag", "Проверено");
     await click("Добавить метку");
     await text("Готово · 2 из 2");
@@ -109,21 +209,60 @@ async function run() {
       (await get("phones")).filter((x) => x.tags.includes("Проверено")).length,
       2,
     );
+    await click("Прокси");
+    await page.locator(".px-grid").waitFor();
+    assert.equal(await page.locator(".px-grid tbody tr").count(), 2);
+    await click("Свободные");
+    await text("Нет свободных прокси");
+    await click("Все прокси");
+    await click("Добавить прокси");
+    await field("title", "Берлин");
+    await pick("Страна", "Германия");
+    await field("host", "proxy.example.org");
+    await click("Добавить");
+    await text("Берлин");
+    await click("Действия с прокси Берлин");
+    await role("menuitem", "Изменить прокси").click();
+    await field("title", "Берлин QA");
+    await save();
+    await text("Берлин QA");
+    await screenshot("proxy");
+    await page.setViewportSize({ width: 360, height: 800 });
+    await screenshot("proxy-phone");
+    assert.ok(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth <= innerWidth &&
+          document.querySelector(".px-grid").scrollWidth <=
+            document.querySelector(".px-grid").clientWidth,
+      ),
+    );
+    await page.setViewportSize({ width: 1366, height: 840 });
+    await click("Свободные");
+    await text("Берлин QA");
+    assert.equal(await page.locator(".px-grid tbody tr").count(), 1);
+    await click("Назначить");
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Назначить", exact: true })
+      .click();
+    await text("Нет свободных прокси");
     await click("Приложения");
+    await click("На телефонах");
+    await role("combobox", "Телефон").waitFor();
+    await click("Библиотека");
     await click("Загрузить приложение");
     const apk = execFileSync("python3", [
       "-c",
       'import io, zipfile, sys; f=io.BytesIO(); z=zipfile.ZipFile(f,"w"); z.writestr("AndroidManifest.xml",b""); z.close(); sys.stdout.buffer.write(f.getvalue())',
     ]);
-    await page
-      .locator("#upload-apk")
-      .setInputFiles({
-        name: "demo.apk",
-        mimeType: "application/octet-stream",
-        buffer: apk,
-      });
+    await page.locator("#upload-apk").setInputFiles({
+      name: "demo.apk",
+      mimeType: "application/octet-stream",
+      buffer: apk,
+    });
     await screenshot("apk");
-    await save();
+    await click("Добавить");
     await text("demo.apk");
     await click("Установить");
     await role("switch", "demo-google").click();
@@ -144,15 +283,43 @@ async function run() {
     await click("Закрыть");
     await text("Программа проверки");
     assert.equal((await get("keys")).keys[0].rights, "view");
-    await click("Знания");
+    await click("База знаний");
+    await page.locator(".sv-index button").first().waitFor();
+    await page.locator(".sv-index button").nth(1).click();
+    assert.equal(
+      await page.locator(".sv-index [aria-current=true]").innerText(),
+      await page.locator(".sv-article h2").innerText(),
+    );
+    await page.waitForTimeout(200);
+    await screenshot("knowledge");
     await click("Заметки");
-    await click("Добавить заметку");
+    await click("Новая запись");
     await field("title", "Общая");
-    await page.locator("textarea").fill("Документ");
+    await page.locator("textarea").fill("## Цель\n**Документ** для сверки");
     await save();
-    await page.locator("summary").filter({ hasText: "Общая" }).click();
     await text("Документ");
+    await click("Документы");
+    await page.getByLabel("Поиск по всей базе знаний").fill("для сверки");
+    await page
+      .locator(".sv-article strong")
+      .filter({ hasText: "Документ" })
+      .waitFor();
+    await click("Изменить запись");
+    await field("title", "Исправлено");
+    await save();
+    await page
+      .locator(".sv-article h2")
+      .filter({ hasText: "Исправлено" })
+      .waitFor();
+    await click("Документы");
+    await page.locator(".sv-index button").nth(1).waitFor();
     await page.setViewportSize({ width: 375, height: 720 });
+    await screenshot("knowledge-phone");
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
     await click("Меню");
     await click("Телефоны");
     await click("Плитки");

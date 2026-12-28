@@ -52,13 +52,28 @@ function parseStream(req) {
   return { devicePort: device[1], url: "/?" + query.toString() };
 }
 
-function session(req) {
+function cookie(req, name, pattern) {
   const tokens = (req.headers.cookie || "")
     .split(";")
     .map((s) => s.trim())
-    .filter((s) => s.startsWith("cp_session="));
-  if (tokens.length === 1 && /^cp_session=[A-Za-z0-9_-]{43}$/.test(tokens[0]))
+    .filter((s) => s.startsWith(name + "="));
+  if (tokens.length === 1 && pattern.test(tokens[0].slice(name.length + 1)))
     return tokens[0];
+}
+
+const session = (req) => cookie(req, "cp_session", /^[A-Za-z0-9_-]{43}$/);
+// The runtime issues its own HttpOnly token on GET /phone.html. It checks
+// this token independently on both WebSocket upgrades and device requests.
+const playerToken = (req) => cookie(req, "ws_scrcpy_token", /^[a-f0-9]{64}$/);
+
+function playerHeaders(req, token) {
+  if (token) req.headers.cookie = token;
+  else delete req.headers.cookie;
+  // Node also exposes the original unmerged headers to request handlers.
+  const raw = req.rawHeaders;
+  if (!raw) return;
+  for (let i = 0; i < raw.length; i += 2)
+    if (raw[i].toLowerCase() === "cookie") raw[i + 1] = token || "";
 }
 
 async function authorizedDevice(cookie, devicePort) {
@@ -82,7 +97,8 @@ async function authorizedDevice(cookie, devicePort) {
 
 async function upgrade(req, socket, forward) {
   const target = parseStream(req);
-  if (!target) return socket.destroy();
+  const token = playerToken(req);
+  if (!target || !token) return socket.destroy();
   socket.once("error", () => socket.destroy());
   socket.pause();
   const cookie = session(req);
@@ -97,7 +113,7 @@ async function upgrade(req, socket, forward) {
   timer.unref();
   socket.once("close", () => clearInterval(timer));
   req.url = target.url;
-  delete req.headers.cookie;
+  playerHeaders(req, token);
   forward();
   socket.resume();
 }
@@ -116,12 +132,13 @@ function request(req, res, forward) {
     const target = udidPattern.exec(
       new URLSearchParams(req.url.slice(path.length + 1)).get("udid"),
     );
-    if (!target) return deny();
+    const token = playerToken(req);
+    if (!target || !token) return deny();
     authorizedDevice(session(req), target[1])
       .then((name) => {
         if (!name) return deny();
         req.url = path + "?udid=" + encodeURIComponent(target[0]);
-        delete req.headers.cookie;
+        playerHeaders(req, token);
         forward();
       })
       .catch(deny);
@@ -129,7 +146,7 @@ function request(req, res, forward) {
   }
   if (!asset.test(path)) return deny();
   req.url = path;
-  delete req.headers.cookie;
+  playerHeaders(req);
   forward();
 }
 

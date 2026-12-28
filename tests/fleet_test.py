@@ -109,6 +109,63 @@ class FleetTests(unittest.TestCase):
             self.assertEqual(device.quick("first","get-state"),b"ok")
             self.assertEqual(run.call_count,3)
 
+    def test_groups_before_and_after_assignment(self):
+        self.assertEqual(meta.save_group("  Team  "), "Team")
+        self.assertEqual(meta.groups(), ["Team"])
+        for name in ("team", "SECOND", ""):
+            with self.assertRaises(proxies.UserError):
+                meta.save_group(name)
+        meta.change("first", {"group": "Team"})
+        with self.assertRaises(proxies.UserError):
+            meta.save_group("Team", remove=True)
+        meta.change("first", {"group": ""})
+        meta.save_group("Team", remove=True)
+        self.assertEqual(meta.groups(), [])
+
+    def test_proxy_import_preview_and_validation(self):
+        rows = "EXAMPLE.org:1080:user:secret\nexample.org:1080\nhttp://example.org:1080"
+        self.assertEqual(pool.add(rows, "socks5", preview=True), {"added": 2, "repeated": 1})
+        self.assertFalse(pool.FILE.exists())
+        with self.assertRaises(proxies.UserError):
+            pool.add(rows + "\nwrong", "socks5")
+        self.assertEqual(pool.load(), [])
+        pool.add(rows, "socks5")
+        self.assertEqual(pool.add(rows, "socks5"), {"added": 0, "repeated": 3})
+        self.assertNotIn("secret", str(pool.listing()))
+        self.assertNotIn("user", str(pool.listing()))
+
+    def test_proxy_edit_and_rollback(self):
+        def save(data):
+            return pool.save_profile(data, panel.create_lock, lambda name: None)
+
+        data = dict(host="example.org", port=8080, type="http", title="Team", region="de", rotation=True)
+        key = save(dict(data, login="alpha_c_DE", password="secret"))["id"]
+        data["id"] = key
+        old = pool.get(key)["proxy"]
+        save(dict(data, title="Team 2"))
+        self.assertEqual(pool.get(key)["proxy"], old)
+        row = pool.listing()[0]
+        self.assertEqual((row["title"], row["region"], row["rotation"], row["auth"]), ("Team 2", "DE", True, True))
+        with self.assertRaises(proxies.UserError):
+            save(dict(data, host="new.example.org"))
+        with self.assertRaises(proxies.UserError):
+            save(dict(data, id=None))
+        target = dict(data, host="new.example.org", login="beta_c_DE", password="new-secret")
+        abroad = proxies.with_country(old, "BR")
+        with patch.object(proxies, "saved", side_effect=lambda n: abroad if n == 5601 else old):
+            self.assertEqual(pool.listing()[0]["phones"], ["first", "second"])
+            with patch.object(proxies, "apply", side_effect=[None, proxies.UserError("offline"), None, None]) as apply:
+                with self.assertRaises(proxies.UserError):
+                    save(target)
+                self.assertEqual(apply.call_args_list[-1].args, (5601, abroad))
+                self.assertEqual(pool.get(key)["proxy"], old)
+            with patch.object(proxies, "apply") as apply:
+                self.assertEqual(save(target)["updated"], 2)
+                self.assertEqual(apply.call_args_list[0].args[1]["username"], "beta_c_BR")
+                pool.remove(key)
+                self.assertEqual(apply.call_count, 2)
+        self.assertEqual(pool.listing(), [])
+
     def test_exclusive_proxy(self):
         px=proxies.parse("203.0.113.1:8000", "http")
         pool.require_free(px,self.rows)

@@ -31,23 +31,24 @@ const PLACES = {
 const ids = (items) => items.map((p) => [p.name, p.name])
 const fileOpts = (items) => items.map((x) => [x.file, x.file])
 const titles = {
+  group: 'Создать группу телефонов',
   meta: 'Настройки телефона',
   template: 'Сохранить шаблон',
-  assign: 'Назначить прокси',
   install: 'Установить приложение',
-  batch: 'Действия с телефонами',
 }
 function from(p) {
   return Array.isArray(p) ? p : p ? [p] : []
 }
-export function Operations({ spec, phones, can, me, onClose, refresh, notify, form }) {
+export function Operations({ spec, phones, can, me, onClose, refresh, notify }) {
   const { kind, phone: p, pick } = spec
-  const list = kind === 'assign' ? [] : from(p),
+  const list = from(p),
     chosen = list.map((p) => p.name)
   const [names, setNames] = useState(chosen)
-  const [apps, appError] = useData(['template', 'install', 'batch'].includes(kind) ? 'apps' : null)
+  const batch = kind === 'batch'
+  const action = batch ? pick.id : kind === 'group' ? 'meta' : kind
+  const [apps, appError] = useData(['template', 'install'].includes(action) ? 'apps' : null)
   const [screens, screenError] = useData(kind === 'meta' ? 'screens' : null)
-  const [pool, proxyError] = useData(kind === 'batch' && can('proxy') ? 'pool' : null)
+  const [pool, proxyError] = useData(action === 'pool' ? 'pool' : null)
   const [source, setSource] = useState(chosen[0] || '')
   const [screen, setScreen] = useState(p?.screen?.id || 'basic')
   const [files, choose] = useState([])
@@ -56,38 +57,15 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify, fo
   const [zone, setZone] = useState(p?.timezone || '')
   const place = PLACES[p?.seen?.country]
   const [mode, setMode] = useState('normal')
-  const [conditions] = useData(kind === 'batch' && can('settings') ? 'conditions' : null)
+  const [conditions] = useData(action === 'network' ? 'conditions' : null)
   const [service, setService] = useState(false)
   const [result, setResult] = useState([])
-  const choices = [
-    ['control', 'start', 'Включить'],
-    ['control', 'stop', 'Выключить'],
-    ['control', 'restart', 'Перезапустить'],
-    ['settings', 'meta', 'Изменить группу'],
-    ['settings', 'add_tag', 'Добавить метку'],
-    ['settings', 'idle', 'Автовыключение'],
-    ['settings', 'network', 'Изменить сеть'],
-    ['settings', 'normal', 'Сбросить условия'],
-    ['settings', 'accessibility', 'Служба специальных возможностей'],
-    ['control', 'home', 'Домой'],
-    ['control', 'back', 'Назад'],
-    ['control', 'url', 'Открыть ссылку'],
-    ['control', 'text', 'Ввести текст'],
-    ['control', 'tap_text', 'Нажать по надписи'],
-    ['proxy', 'check', 'Проверить прокси'],
-    ['proxy', 'country', 'Сменить страну прокси'],
-    ['apps', 'install', 'Установить из библиотеки'],
-    ['proxy', 'pool', 'Раздать свободные прокси'],
-    ['proxy', 'direct', 'Отключить прокси'],
-    ['archive', 'archive', 'В архив'],
-    ['delete', 'reset', 'Сбросить данные'],
-    ['delete', 'delete', 'Удалить телефоны'],
-  ]
-    .filter(([right]) => can(right))
-    .map(([, id, title]) => [id, title])
-  const [action, change] = useState(kind === 'batch' ? choices[0]?.[0] : kind)
+  const [plan, setPlan] = useState('each')
   const currentFile = file || apps?.[0]?.file
   const free = pool?.filter((x) => !x.phones.length)
+  const shared = pool?.find((x) => x.id === plan)
+  const enough = plan === 'each' ? free?.length >= names.length : !!shared
+  const proxyTitle = (x) => (x?.title ? x.title + ' · ' + x.proxy : x?.proxy || 'Нет адреса')
   const danger = ['reset', 'delete', 'direct', 'accessibility'].includes(action)
   const [confirm, setConfirm] = useState(false)
   if (kind === 'storage') return <StorageSettings onClose={onClose} />
@@ -97,6 +75,15 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify, fo
     refresh()
   }
   const save = async (values) => {
+    if (kind === 'group') {
+      if (!values.group.trim()) throw Error('Укажите название группы')
+      await api('groups', { name: values.group })
+      if (!names.length) {
+        finish()
+        notify('Группа создана')
+        return
+      }
+    }
     if (kind === 'meta') {
       if (screen !== (p.screen?.id || 'basic') && !confirm)
         throw Error('Подтвердите перезапуск при смене экрана')
@@ -123,20 +110,14 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify, fo
       finish()
       return
     }
-    if (action === 'archive') {
-      form('archive', list)
-      return false
-    }
     if (action === 'install' && !currentFile) throw Error('Сначала загрузите приложение в библиотеку')
-    if (action === 'pool' && (!free || free.length < names.length))
-      throw Error('Недостаточно свободных прокси')
+    if (action === 'pool' && !enough) throw Error('Недостаточно свободных прокси')
     if (danger && !confirm) throw Error('Подтвердите операцию')
     const outcomes = []
     await eachLimit(names, async (name, i) => {
       try {
         const commands = {
-          assign: ['pool', { id: p?.id, country: values.country }],
-          pool: ['pool', { id: free?.[i]?.id, exclusive: true }],
+          pool: ['pool', { id: shared?.id || free?.[i]?.id, exclusive: plan === 'each' }],
           direct: ['proxy', { proxy: '' }],
           country: ['country', { country: values.country }],
           meta: ['meta', { group: values.group }],
@@ -184,22 +165,27 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify, fo
     )
   return (
     <Editor
-      title={titles[kind]}
+      title={batch ? pick.title : titles[kind]}
       onSave={save}
       onClose={onClose}
       danger={danger}
-      blocked={!!error || (!['template', 'meta'].includes(kind) && !names.length)}
-      submit={
-        kind === 'batch'
-          ? choices.find(([id]) => id === action)?.[1]
-          : kind === 'install'
-            ? 'Установить'
-            : kind === 'assign'
-              ? 'Назначить'
-              : 'Сохранить'
+      blocked={
+        !!error ||
+        (action === 'pool' && !enough) ||
+        (!['template', 'meta', 'group'].includes(kind) && !names.length)
       }
+      submit={batch ? pick.title : kind === 'install' ? 'Установить' : 'Сохранить'}
     >
       <Message error>{error}</Message>
+      {kind === 'group' && (
+        <>
+          <Input name="group" label="Название группы" required maxLength={40} />
+          <p className="helper">
+            Телефоны можно добавить позже. Выбранные устройства выйдут из прежних групп.
+          </p>
+          <TargetList phones={eligible} names={names} setNames={setNames} />
+        </>
+      )}
       {kind === 'template' && (
         <>
           <Input label="Название шаблона" name="title" required maxLength={40} />
@@ -226,7 +212,7 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify, fo
       {kind === 'meta' && (
         <>
           <strong>{p.name}</strong>
-          <Input name="group" label="Группа" defaultValue={p.group} maxLength={40} />
+          <Input name="group" list="phone-groups" label="Группа" defaultValue={p.group} maxLength={40} />
           <Input name="tags" label="Метки через запятую" defaultValue={p.tags?.join(', ')} />
           <Field label="Заметка" id="device-note">
             <textarea
@@ -293,18 +279,13 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify, fo
           )}
         </>
       )}
-      {kind === 'batch' && (
+      {batch && (
         <>
-          <p className="helper break-words">{names.join(', ')}</p>
-          <Choice
-            label="Действие"
-            options={choices}
-            value={action}
-            onChange={(v) => {
-              change(v)
-              setConfirm(false)
-            }}
-          />
+          <div className="batch-context">
+            <strong>Выбрано телефонов · {names.length}</strong>
+            <p className="helper">{names.join(', ')}</p>
+          </div>
+          <p className="helper">{pick.help}</p>
           {action === 'add_tag' && <Input name="tag" label="Метка" required maxLength={30} />}
           {action === 'idle' && (
             <Input
@@ -357,12 +338,43 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify, fo
             />
           )}
           {action === 'pool' && (
-            <p className="helper">
-              Свободно адресов · {free?.length || 0}. Назначения заменят предыдущие подключения.
-            </p>
+            <>
+              <Choice
+                label="Подключение"
+                value={plan}
+                onChange={setPlan}
+                options={[
+                  ['each', 'Каждому свой свободный · ' + (free?.length || 0)],
+                  ...(pool || []).map((x) => [x.id, proxyTitle(x)]),
+                ]}
+              />
+              <div className="batch-plans">
+                {names.map((name, i) => (
+                  <div key={name}>
+                    <span>{name}</span>
+                    <b>{proxyTitle(shared || free?.[i])}</b>
+                  </div>
+                ))}
+              </div>
+              <p className="helper">
+                {!pool
+                  ? 'Загружаем прокси…'
+                  : !enough
+                    ? 'Недостаточно свободных адресов.'
+                    : shared
+                      ? 'Все выбранные телефоны будут использовать один прокси.'
+                      : 'Назначения заменят предыдущие подключения.'}
+              </p>
+            </>
           )}
           {action === 'meta' && (
-            <Input name="group" label="Группа" maxLength={40} placeholder="Пустое поле уберёт из группы" />
+            <Input
+              name="group"
+              list="phone-groups"
+              label="Группа"
+              maxLength={40}
+              placeholder="Пустое поле уберёт из группы"
+            />
           )}
           {danger && (
             <Toggle
@@ -379,23 +391,15 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify, fo
           )}
         </>
       )}
-      {kind === 'assign' && (
-        <>
-          <strong>{p.proxy}</strong>
-          {p.country && <Input label="Страна" name="country" defaultValue={p.country} maxLength={2} />}
-        </>
-      )}
       {action === 'install' &&
         (apps?.length ? (
           <Choice label="Из библиотеки" value={currentFile} onChange={setFile} options={fileOpts(apps)} />
         ) : (
           <p className="helper">Сначала загрузите приложение в библиотеку.</p>
         ))}
-      {['install', 'assign'].includes(kind) && (
+      {kind === 'install' && (
         <>
-          <p className="helper">
-            Выберите телефоны{kind === 'install' ? ' в сети' : '. Их текущие подключения будут заменены'}.
-          </p>
+          <p className="helper">Выберите телефоны в сети.</p>
           <TargetList phones={eligible} names={names} setNames={setNames} />
         </>
       )}

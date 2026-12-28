@@ -18,6 +18,7 @@ server {
     proxy_request_buffering off;
     proxy_buffering off;
     proxy_cookie_flags cp_session secure httponly samesite=strict;
+    proxy_cookie_flags ws_scrcpy_token secure httponly samesite=strict;
 
     # Preserve plaintext HTTP only for the existing loopback SSH tunnel and
     # the private session check made by the stream service.

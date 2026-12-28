@@ -325,8 +325,11 @@ function SnapshotDialog({ item, action, onClose, onQueued }) {
   )
 }
 
-export function Archives({ admin = false, onChange }) {
+export function Archives({ admin = false, onChange, onCount }) {
   const { data, error, refresh } = useIndex(true, onChange)
+  useEffect(() => {
+    if (data) onCount?.(data.archives.length)
+  }, [data, onCount])
   const [modal, setModal] = useState()
   const [search, setSearch] = useState('')
   const [hidden, setHidden] = useState([])

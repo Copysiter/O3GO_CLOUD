@@ -6,6 +6,8 @@ const { EventEmitter } = require("node:events");
 const { setImmediate: tick } = require("node:timers/promises");
 
 const session = "cp_session=" + "A".repeat(43);
+const token = "ws_scrcpy_token=" + "bc".repeat(32);
+const cookies = "other=test; " + token + "; " + session;
 const host = "127.0.0.1:8000";
 const probe = "/api/stream?action=probe&udid=127.0.0.1%3A5601";
 const stream =
@@ -32,14 +34,18 @@ net.Server.prototype.listen = (port, bind) => {
 };
 process.env.WS_SCRCPY_BIND_PORT = "8000";
 require("../cloudphones/bind-loopback.cjs");
-const server = http.createServer((req, res) => res.writeHead(200).end(req.url));
+const server = http.createServer((req, res) => {
+  res.cookie = req.headers.cookie;
+  res.writeHead(200).end(req.url);
+});
 server.on("upgrade", (req, socket, head) => {
-  assert.equal(req.headers.cookie, undefined);
+  assert.equal(req.headers.cookie, token);
+  assert.deepEqual(req.rawHeaders, ["Cookie", token]);
   assert.equal(head, "head");
   socket.url = req.url;
 });
 server.listen(8000);
-function request(url, method = "GET") {
+function request(url, method = "GET", cookie = cookies) {
   const res = {
     setHeader() {},
     writeHead(status) {
@@ -50,7 +56,7 @@ function request(url, method = "GET") {
       this.data = data;
     },
   };
-  server.emit("request", { url, headers: { host }, method }, res);
+  server.emit("request", { url, headers: { host, cookie }, method }, res);
   return res;
 }
 async function connect(url, extra = {}) {
@@ -65,10 +71,16 @@ async function connect(url, extra = {}) {
   const headers = {
     host,
     origin: "http://" + host,
-    cookie: "other=test; " + session,
+    cookie: cookies,
     ...extra,
   };
-  server.emit("upgrade", { url, method: "GET", headers }, socket, "head");
+  const rawHeaders = ["Cookie", headers.cookie];
+  server.emit(
+    "upgrade",
+    { url, method: "GET", headers, rawHeaders },
+    socket,
+    "head",
+  );
   await tick();
   return socket;
 }
@@ -89,6 +101,7 @@ async function main() {
     "/phone.html",
   );
   assert.equal(request("/api/settings/device?udid=test").data, "{}");
+  assert.equal(request("/phone.html").cookie, undefined);
   for (const url of [
     stream.replace("/api/stream?", "/?"),
     stream.replace("5601", "5555"),
@@ -102,11 +115,26 @@ async function main() {
   for (const headers of [
     { origin: "http://localhost:8000" },
     { cookie: "" },
+    { cookie: session },
+    { cookie: token },
+    { cookie: cookies + "; " + session },
+    { cookie: cookies + "; " + token },
+    { cookie: cookies.replace("bcbc", "oops") },
     { host: "example:8000" },
   ]) {
     assert.equal((await connect(stream, headers)).destroyed, true);
   }
   assert.equal(checks, 0);
+  const state = "/api/devices/screen-state?udid=127.0.0.1%3A5601";
+  assert.equal(request(state, "GET", session).status, 403);
+  const result = request(state);
+  await tick();
+  assert.equal(result.status, 200);
+  assert.equal(result.cookie, token);
+  const tunnel = "127.0.0.1:28000";
+  assert.ok(
+    (await connect(stream, { host: tunnel, origin: "http://" + tunnel })).url,
+  );
   name = null;
   assert.equal((await connect(stream)).destroyed, true);
   name = "demo";

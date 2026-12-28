@@ -1,18 +1,19 @@
 import { useState, useEffect, useCallback } from 'react'
 import {
-  FileUp,
+  CloudUpload,
+  Folder,
+  Info,
+  X,
   PackageCheck,
   Plus,
   Trash2,
   Box,
   KeyRound,
-  Globe2,
   ScrollText,
   CalendarClock,
   LayoutTemplate,
   Copy,
   RefreshCw,
-  Pencil,
 } from 'lucide-react'
 import { Button } from './ui/button'
 import { Choice, Field, IconButton, Message, Modal, Toggle } from './controls'
@@ -63,35 +64,142 @@ export function useData(path, delay = 0) {
 export const dt = (t) =>
   t ? new Date(t * 1000).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : '—'
 export const size = (n) => (n < 1048576 ? Math.ceil(n / 1024) + ' КБ' : (n / 1048576).toFixed(1) + ' МБ')
-export function Upload({ onChange }) {
-  const [file, setFile] = useState(null),
-    [drag, setDrag] = useState(false)
+function apkIssues(files, existing = []) {
+  const names = new Set(existing.map((x) => x.file.toLowerCase()))
+  return files.map((file) => {
+    if (!/^.+\.(apk|xapk|apks|apkm)$/i.test(file.name)) return 'Неподдерживаемый формат'
+    if (!file.size) return 'Файл пуст'
+    if (file.size > 1073741824) return 'Размер превышает 1 ГБ'
+    const name = file.name.toLowerCase()
+    if (names.has(name)) return 'Сборка с таким именем уже добавлена'
+    names.add(name)
+    return ''
+  })
+}
+
+export function Upload({ multiple = false, files, setFiles, existing }) {
+  const [drag, setDrag] = useState(false)
+  const [error, setError] = useState('')
+  const issues = apkIssues(files, existing)
+  const filled = files.length > 0
+  const caption = multiple
+    ? filled
+      ? 'Добавить ещё'
+      : 'Выбрать файлы'
+    : filled
+      ? 'Заменить файл'
+      : 'Выбрать файл'
+  function add(incoming) {
+    setDrag(false)
+    if (!incoming.length) return
+    if (!multiple && incoming.length > 1) {
+      setFiles([])
+      setError('Для установки на телефон выберите один файл.')
+      return
+    }
+    setError('')
+    setFiles(multiple ? [...files, ...incoming] : [...incoming])
+  }
   return (
-    <label
-      className={'upload-zone' + (drag ? ' drag' : '')}
-      onDragEnter={() => setDrag(true)}
-      onDragLeave={() => setDrag(false)}
-      onDrop={() => setDrag(false)}
-    >
-      <span>{file ? <PackageCheck /> : <FileUp />}</span>
-      <strong>{file ? file.name : 'Перетащите файл или выберите его'}</strong>
-      <small className="helper">
-        {file ? size(file.size) + ' · Заменить файл' : 'APK, XAPK, APKS или APKM · до 1 ГБ'}
-      </small>
-      <input
-        id="upload-apk"
-        type="file"
-        aria-label="Файл приложения"
-        required
-        name="file"
-        accept=".apk,.xapk,.apks,.apkm"
-        onChange={(e) => {
-          const f = e.target.files[0]
-          setFile(f)
-          onChange?.(f)
+    <>
+      <label
+        className={'apk-drop' + (drag ? ' drag' : '') + (filled ? ' filled' : '')}
+        onDragOver={(e) => {
+          e.preventDefault()
+          setDrag(true)
         }}
-      />
-    </label>
+        onDragLeave={() => setDrag(false)}
+        onDrop={(e) => {
+          e.preventDefault()
+          if (!e.currentTarget.querySelector('input').matches(':disabled')) add(e.dataTransfer.files)
+        }}
+      >
+        <input
+          id="upload-apk"
+          type="file"
+          aria-label={caption}
+          aria-describedby="apk-formats apk-note"
+          title={
+            multiple
+              ? 'Добавить одну или несколько сборок в библиотеку'
+              : 'Выбрать сборку для установки на телефон'
+          }
+          accept=".apk,.xapk,.apks,.apkm"
+          multiple={multiple}
+          onChange={(e) => {
+            add(e.target.files)
+            e.target.value = ''
+          }}
+        />
+        <span className="apk-symbol">
+          <CloudUpload />
+        </span>
+        <strong>Перетащите {multiple ? 'файлы' : 'файл'} сюда</strong>
+        <span className="apk-formats" id="apk-formats">
+          APK, XAPK, APKS, APKM · до 1 ГБ{multiple ? ' каждый' : ''}
+        </span>
+        <span className="apk-choose">
+          {filled && multiple ? <Plus /> : <Folder />}
+          {caption}
+        </span>
+      </label>
+      <ul className="apk-files" aria-live="polite" aria-label="Выбранные файлы">
+        {files.map((file, i) => {
+          const ext = file.name.match(/\.(apk|xapk|apks|apkm)$/i)?.[0] || ''
+          return (
+            <li key={file.name + i} className={issues[i] ? 'invalid' : ''}>
+              <span className="iconbox">{issues[i] ? <Info /> : <Box />}</span>
+              <div className="min-w-0">
+                <div className="apk-name" title={file.name}>
+                  <span className="truncate">{file.name.slice(0, file.name.length - ext.length)}</span>
+                  {ext}
+                </div>
+                <small>{issues[i] || size(file.size)}</small>
+              </div>
+              <IconButton
+                label={'Убрать ' + file.name}
+                icon={X}
+                onClick={() => setFiles(files.filter((_, index) => index !== i))}
+              />
+            </li>
+          )
+        })}
+      </ul>
+      {error && <Message error>{error}</Message>}
+      <p className="helper apk-note" id="apk-note">
+        <Info />
+        Наборы с OBB не поддерживаются.
+      </p>
+    </>
+  )
+}
+export const validApk = (files) => files.length === 1 && !apkIssues(files).some(Boolean)
+
+function LibraryUpload({ existing, reload, close }) {
+  const [files, setFiles] = useState([])
+  const [pending, setPending] = useState('')
+  return (
+    <Editor
+      title="Загрузить приложения"
+      submit="Добавить"
+      onClose={close}
+      blocked={!files.length || apkIssues(files, existing).some(Boolean)}
+      onSave={async () => {
+        try {
+          for (const file of files) {
+            setPending(file.name)
+            await api('apps?name=' + encodeURIComponent(file.name), file)
+            setFiles((list) => list.filter((f) => f !== file))
+          }
+        } finally {
+          setPending('')
+          reload()
+        }
+      }}
+    >
+      <Upload multiple files={files} setFiles={setFiles} existing={existing} />
+      {pending && <p className="helper break-all">Загружаем {pending}</p>}
+    </Editor>
   )
 }
 export function Input({ label, name, ...props }) {
@@ -166,6 +274,51 @@ export function TargetList({ phones, names, setNames }) {
     </div>
   )
 }
+export function Installed({ phones }) {
+  const [selected, select] = useState('')
+  const online = phones.filter((p) => p.state === 'running' && !p.lease && !p.archiving && !p.checking)
+  const name = online.find((p) => p.name === selected)?.name || online[0]?.name
+  if (!name)
+    return <p className="panel p-8 text-center text-sub">Включите телефон, чтобы увидеть его приложения.</p>
+  return (
+    <section className="grid gap-4">
+      <Choice label="Телефон" value={name} onChange={select} options={online.map((p) => [p.name, p.name])} />
+      <Packages key={name} name={name} />
+    </section>
+  )
+}
+
+function Packages({ name }) {
+  const [items, error, reload] = useData('phones/' + encodeURIComponent(name) + '/installed')
+  const [query, search] = useState('')
+  const matches = items?.filter((item) => item.package.toLowerCase().includes(query.trim().toLowerCase()))
+  return (
+    <>
+      <div className="row">
+        <input
+          type="search"
+          aria-label="Поиск по пакетам"
+          placeholder="Поиск по пакетам"
+          className="control"
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+        <IconButton label="Обновить список" icon={RefreshCw} onClick={reload} />
+      </div>
+      <Message error={!!error}>{error || (!items ? 'Загружаем приложения…' : '')}</Message>
+      <div className="fleet-rows">
+        {!error && matches?.length === 0 && (
+          <p className="panel p-8 text-center text-sub">
+            {query ? 'Совпадений нет' : 'На телефоне нет пользовательских приложений.'}
+          </p>
+        )}
+        {matches?.map((item) => (
+          <Row key={item.package} icon={PackageCheck} title={item.package} detail={name} />
+        ))}
+      </div>
+    </>
+  )
+}
 export const status = (x) =>
   x?.failed
     ? 'Ошибка проверки'
@@ -174,71 +327,28 @@ export const status = (x) =>
       : 'Проверки ещё не было'
 const rights = { view: 'Просмотр', control: 'Управление', create: 'Управление и создание' }
 const info = {
-  pool: ['Добавить прокси', 'Добавьте адреса для назначения телефонам.'],
   apps: ['Загрузить приложение', 'Загрузите приложение для проверки и установки на телефоны.'],
   keys: ['Создать ключ', 'Создайте отдельный ключ для каждой программы.'],
   leases: ['', 'Сейчас у программ нет занятых телефонов.'],
   requests: ['', 'Здесь появятся обращения программ к API.'],
   templates: ['Новый шаблон', 'Выберите существующий телефон и сохраните его настройки.'],
-  doc: ['', 'Документация не установлена.'],
-  diary: ['', 'В дневнике пока нет записей.'],
-  note: ['Добавить заметку', 'Запишите инструкции или договорённости команды.'],
 }
 export function Resources({ page, phones, can, form, notify, refresh }) {
-  const keys = ['keys', 'leases', 'requests'].includes(page),
-    articles = ['doc', 'diary', 'note'].includes(page)
-  const path = keys ? 'keys' : articles ? 'knowledge' : page
+  const keys = ['keys', 'leases', 'requests'].includes(page)
+  const path = keys ? 'keys' : page
   const [data, error, reload] = useData(path, keys ? 10000 : 0)
   const [modal, edit] = useState(null),
     [secret, reveal] = useState(''),
-    [filter, search] = useState(''),
-    [working, mark] = useState('')
+    [filter, search] = useState('')
   const [add, empty] = info[page],
-    allow = page === 'apps' ? can('apps') : ['templates', 'note'].includes(page) ? can('settings') : true
-  const rows =
-    (keys
-      ? data?.[page === 'requests' ? 'journal' : page]
-      : articles
-        ? data?.filter((x) => x.kind === page)
-        : data) || []
+    allow = page === 'apps' ? can('apps') : page === 'templates' ? can('settings') : true
+  const rows = (keys ? data?.[page === 'requests' ? 'journal' : page] : data) || []
   const filtered = rows.filter((x) => JSON.stringify(x).toLowerCase().includes(filter.toLowerCase().trim()))
   const mutate = async (body) => {
     const answer = await api(path, body)
     reload()
     if (answer.key) reveal(answer.key)
-    if (answer.added !== undefined) notify('Добавлено ' + answer.added + ' · Повторов ' + answer.repeated)
     if (body.release || body.revoke) refresh()
-  }
-  const check = async (id) => {
-    mark(id)
-    try {
-      const r = await api('pool', { check: id })
-      notify(status(r))
-    } catch (e) {
-      notify(e.message, true)
-    } finally {
-      mark('')
-      reload()
-    }
-  }
-  const checkAll = async () => {
-    let completed = 0,
-      failed = 0
-    mark('all')
-    try {
-      await eachLimit(filtered, async (item) => {
-        try {
-          await api('pool', { check: item.id })
-        } catch {
-          failed++
-        }
-        mark('all-' + ++completed)
-      })
-      notify('Проверено ' + completed + ' · Ошибок ' + failed, !!failed)
-    } finally {
-      mark('')
-      reload()
-    }
   }
   const remove = (key, label, action = 'remove') => (
     <IconButton
@@ -262,18 +372,6 @@ export function Resources({ page, phones, can, form, notify, refresh }) {
           />
           <IconButton label="Обновить список" icon={RefreshCw} onClick={reload} />
         </div>
-        {page === 'pool' && filtered.length > 0 && (
-          <Button
-            className="ml-auto"
-            onClick={checkAll}
-            disabled={!!working}
-            title="Проверить все адреса в текущей выборке"
-          >
-            {working.startsWith('all')
-              ? 'Проверено ' + (working.split('-')[1] || 0) + ' из ' + filtered.length
-              : 'Проверить все'}
-          </Button>
-        )}
         {add && allow && (
           <Button
             variant="primary"
@@ -292,29 +390,6 @@ export function Resources({ page, phones, can, form, notify, refresh }) {
         )}
         {filtered.map((x, i) => {
           const key = x.id || x.file || i
-          if (page === 'pool')
-            return (
-              <Row
-                key={key}
-                icon={Globe2}
-                title={x.proxy}
-                detail={
-                  <>
-                    {status(x.seen)}
-                    <br />
-                    {x.phones.join(', ') || 'Свободен'}
-                  </>
-                }
-              >
-                <Button disabled={!!working} onClick={() => check(x.id)}>
-                  {working === x.id ? 'Проверяем…' : 'Проверить'}
-                </Button>
-                <Button disabled={!phones.length} onClick={() => form('assign', x, reload)}>
-                  Назначить
-                </Button>
-                {remove(x.id, x.proxy)}
-              </Row>
-            )
           if (page === 'templates')
             return (
               <Row
@@ -404,22 +479,7 @@ export function Resources({ page, phones, can, form, notify, refresh }) {
                 detail={[dt(x.time), x.detail, x.result].filter(Boolean).join(' · ')}
               />
             )
-          return (
-            <details className="panel p-4" key={key}>
-              <summary className="cursor-pointer font-medium">
-                {x.title} <small className="text-muted-foreground ml-2">{dt(x.time)}</small>
-              </summary>
-              {page === 'note' && allow && (
-                <div className="row mt-3">
-                  <Button icon={Pencil} onClick={() => edit(x)}>
-                    Изменить
-                  </Button>
-                  {remove(x.id, x.title)}
-                </div>
-              )}
-              <pre className="knowledge-body mt-4">{x.text}</pre>
-            </details>
-          )
+          return null
         })}
       </div>
       {modal &&
@@ -445,92 +505,31 @@ export function Resources({ page, phones, can, form, notify, refresh }) {
                 ? 'Разовый телефон будет удалён вместе с данными.'
                 : modal.action === 'revoke'
                   ? 'Программа потеряет доступ. Аренды завершатся, разовые телефоны будут удалены.'
-                  : page === 'pool'
-                    ? 'Подключения уже настроенных телефонов сохранятся.'
-                    : 'Эту операцию нельзя отменить.'}
+                  : 'Эту операцию нельзя отменить.'}
             </p>
           </Editor>
+        ) : page === 'apps' ? (
+          <LibraryUpload existing={rows} reload={reload} close={close} />
         ) : (
-          <Editor
-            title={modal.id ? 'Изменить заметку' : add}
-            onClose={close}
-            onSave={async (v) => {
-              if (page === 'apps') {
-                await api('apps?name=' + encodeURIComponent(v.file.name), v.file)
-                reload()
-              } else
-                await mutate(
-                  page === 'keys'
-                    ? { ...v, phones: Number(v.phones) }
-                    : page === 'note'
-                      ? { ...v, id: modal.id || '' }
-                      : v
-                )
-            }}
-          >
-            {page === 'apps' && <Upload />}
-            {page === 'pool' && (
-              <>
-                <Choice
-                  label="Протокол"
-                  name="type"
-                  options={[
-                    ['socks5', 'SOCKS5'],
-                    ['http', 'HTTP'],
-                  ]}
-                  value={modal.type || 'socks5'}
-                  onChange={(type) => edit({ ...modal, type })}
-                />
-                <Field id="lines" label="По одному адресу на строку">
-                  <textarea
-                    id="lines"
-                    name="add"
-                    className="control multiline"
-                    rows={6}
-                    required
-                    placeholder="host:port:login:password"
-                  />
-                </Field>
-              </>
-            )}
-            {page === 'keys' && (
-              <>
-                <Input name="name" label="Программа" required maxLength={40} />
-                <Choice
-                  label="Права ключа"
-                  name="rights"
-                  options={Object.entries(rights)}
-                  value={modal.rights || 'view'}
-                  onChange={(rights) => edit({ ...modal, rights })}
-                />
-                <Input name="group" label="Группа" placeholder="Все группы" maxLength={40} />
-                <Input
-                  name="phones"
-                  label="Одновременно телефонов"
-                  type="number"
-                  min={1}
-                  max={100}
-                  defaultValue={1}
-                  required
-                />
-              </>
-            )}
-            {page === 'note' && (
-              <>
-                <Input name="title" label="Заголовок" defaultValue={modal.title} required maxLength={120} />
-                <Field label="Текст" id="note-content">
-                  <textarea
-                    name="text"
-                    id="note-content"
-                    className="control multiline"
-                    required
-                    maxLength={50000}
-                    rows={8}
-                    defaultValue={modal.text}
-                  />
-                </Field>
-              </>
-            )}
+          <Editor title={add} onClose={close} onSave={(v) => mutate({ ...v, phones: Number(v.phones) })}>
+            <Input name="name" label="Программа" required maxLength={40} />
+            <Choice
+              label="Права ключа"
+              name="rights"
+              options={Object.entries(rights)}
+              value={modal.rights || 'view'}
+              onChange={(rights) => edit({ ...modal, rights })}
+            />
+            <Input name="group" list="phone-groups" label="Группа" placeholder="Все группы" maxLength={40} />
+            <Input
+              name="phones"
+              label="Одновременно телефонов"
+              type="number"
+              min={1}
+              max={100}
+              defaultValue={1}
+              required
+            />
           </Editor>
         ))}
       {secret && (

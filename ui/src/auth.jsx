@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useId, useState } from 'react'
 import {
   Check,
+  ChevronDown,
+  ChevronRight,
   Eye,
   EyeOff,
   KeyRound,
@@ -19,6 +21,7 @@ import {
   UserRound,
   UserRoundPlus,
   Users,
+  X,
 } from 'lucide-react'
 import { Button } from './ui/button'
 import {
@@ -88,9 +91,9 @@ export function AuthGate({ children }) {
   return <Fragment key={me.name}>{children(me)}</Fragment>
 }
 
-function Brand() {
+export function Brand() {
   return (
-    <span className="row brand !gap-2.5">
+    <span className="row brand">
       <svg className="brand-mark" viewBox="0 0 44 38" fill="none" aria-hidden>
         <path d="M8.2 7.6A5 5 0 0 1 13 4h7.6l-7.9 29H5.4A3.5 3.5 0 0 1 2 28.6z" fill="#648cec" />
         <path
@@ -99,7 +102,7 @@ function Brand() {
         />
         <path d="M24.4 28.3h4.8" stroke="var(--bar)" strokeWidth="2.15" strokeLinecap="round" />
       </svg>
-      cloudephones
+      <span>cloudephones</span>
     </span>
   )
 }
@@ -399,11 +402,16 @@ export function AccountMenu({ me, navigate }) {
     <>
       <DropdownMenu>
         <DropdownMenuTrigger
-          className="account-avatar account-trigger"
+          className="row account-trigger"
           title={display + ' · ' + me.role_title}
           aria-label={'Меню пользователя · ' + display}
         >
-          {display.charAt(0).toUpperCase()}
+          <span className="account-avatar">{display.charAt(0).toUpperCase()}</span>
+          <span className="account-details">
+            <strong className="truncate">{display === me.role_title ? me.name : display}</strong>
+            <small className="truncate">{me.role_title}</small>
+          </span>
+          <ChevronDown />
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="end"
@@ -490,7 +498,22 @@ function UserList({ data, me, open }) {
           return (
             <div className="account-line" key={user.name}>
               <Identity title={user.display} subtitle={user.name + (mine ? ' · Вы' : '')} />
-              <span>{role?.title || user.role}</span>
+              <span>
+                {role ? (
+                  <button
+                    type="button"
+                    className="role-lookup"
+                    title={'Посмотреть права роли «' + role.title + '»'}
+                    aria-haspopup="dialog"
+                    onClick={() => open('inspect', role)}
+                  >
+                    <span>{role.title}</span>
+                    <ChevronRight />
+                  </button>
+                ) : (
+                  user.role
+                )}
+              </span>
               <span
                 className={user.enabled ? (user.must_change ? 'text-sub' : 'text-good') : 'text-destructive'}
               >
@@ -735,7 +758,13 @@ function Editor({ page, dialog: { action, item }, data, me, close, done }) {
           <Identity
             title={item.display || item.title || item.name}
             subtitle={item.name}
-            icon={page === 'roles' ? ShieldCheck : page === 'rights' ? KeyRound : null}
+            icon={
+              page === 'roles' || (page === 'users' && inspect)
+                ? ShieldCheck
+                : page === 'rights'
+                  ? KeyRound
+                  : null
+            }
           />
         )}
         {destructive ? (
@@ -747,6 +776,33 @@ function Editor({ page, dialog: { action, item }, data, me, close, done }) {
                 : 'Право исчезнет у всех ролей.'}{' '}
             Отменить действие нельзя.
           </p>
+        ) : inspect && page === 'users' ? (
+          <>
+            <p className="account-hint">
+              Разрешено {selected.length} из {data.rights.length}
+            </p>
+            <ul className="role-access">
+              {data.rights.map((right) => {
+                const granted = checked.includes(right.name)
+                const status = granted ? 'Разрешено' : 'Нет доступа'
+                return (
+                  <li key={right.name} className="row" title={status}>
+                    {granted ? <Check className="text-good" /> : <X className="text-muted-foreground" />}
+                    <span className="sr-only">{status}</span>
+                    <span className={granted ? '' : 'text-muted-foreground'}>{right.title}</span>
+                  </li>
+                )
+              })}
+            </ul>
+            <p className="account-hint">
+              Роль назначена для{' '}
+              {data.users
+                .filter((user) => user.role === item.name)
+                .map((user) => user.name)
+                .join(', ')}
+              .
+            </p>
+          </>
         ) : inspect ? (
           <div className="fields">
             {selected.map((r) => (

@@ -1,5 +1,5 @@
 import { ClipboardPaste, HardDrive, Layers3, ShieldCheck } from 'lucide-react'
-import { Upload, Input, useData } from './resources'
+import { Upload, Input, useData, validApk } from './resources'
 import { Results } from './operations'
 import { useRef, useState } from 'react'
 import { AudioLines, Copy, Cpu, ExternalLink, Eye, EyeOff, PanelTop, RefreshCw, Trash2 } from './icons'
@@ -52,6 +52,7 @@ export default function Form({
   can,
   admin,
   storage,
+  group,
   phones,
   preferences,
   previewScale,
@@ -63,6 +64,7 @@ export default function Form({
   notify,
 }) {
   const kind = spec.kind
+  const [packages, setPackages] = useState([])
   const [name, setName] = useState(spec.phone?.name || phones[0]?.name || '')
   const phone = phones.find((p) => p.name === name)
   const creating = kind === 'create'
@@ -180,7 +182,7 @@ export default function Form({
       } else if (op === 'clear') {
         await api('events', { action: 'clear' })
       } else if (op === 'apk') {
-        const f = values.file
+        const f = packages[0]
         if (!f?.size || !/\.(apk|apks|xapk|apkm)$/i.test(f.name) || f.size > 1073741824)
           throw new Error('Выберите непустой пакет Android размером до 1 ГБ.')
         await sendFile(name, f)
@@ -319,7 +321,8 @@ export default function Form({
                   maxLength={40}
                   label="Группа"
                   placeholder="Без группы"
-                  defaultValue={preset?.group}
+                  defaultValue={group || preset?.group}
+                  list="phone-groups"
                 />
                 {count > 1 && (
                   <p className="helper col-span-full">
@@ -574,7 +577,7 @@ export default function Form({
               />
             </Field>
           )}
-          {action === 'apk' && <Upload />}
+          {action === 'apk' && <Upload files={packages} setFiles={setPackages} />}
           {action === 'code' && (
             <div className="grid gap-3">
               <p>
@@ -652,7 +655,11 @@ export default function Form({
           {!code && (
             <Button
               type="submit"
-              disabled={!!busy || (creating && (!server?.versions?.length || !!loadError))}
+              disabled={
+                !!busy ||
+                (action === 'apk' && !validApk(packages)) ||
+                (creating && (!server?.versions?.length || !!loadError))
+              }
               variant={destructive ? 'remove' : 'primary'}
             >
               {ok}
