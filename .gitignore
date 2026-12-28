@@ -26,3 +26,7 @@ __pycache__/
 # Local reference material from the original MVP and its internal review.
 /prototypes/mvp/
 /prototypes/comparison.md
+*.jks
+*.keystore
+*.p12
+/.signing/

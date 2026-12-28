@@ -199,12 +199,17 @@ async function run() {
     await field("count", "2");
     await field("group", "Test");
     await pick("Подключение", "Каждому свой свободный · 2");
+    await page.getByRole("switch", { name: "Однотонный фон" }).click();
+    await click("Бирюзовый");
+    assert.equal(await page.getByLabel("Свой цвет").inputValue(), "#266d70");
+    await page.getByLabel("Свой цвет").fill("#396d78");
     await screenshot("create");
     await click("Создать");
     await text("Результаты создания");
     await page.keyboard.press("Escape");
     const group = (await get("phones")).filter((x) => x.group === "Test");
     assert.equal(group.length, 2);
+    assert.ok(group.every((x) => x.background === "#396d78" && !x.problem));
     assert.equal(new Set(group.map((x) => x.proxy)).size, 2);
     assert.ok(group.every((x) => x.android === "14" && x.google));
     await click("Устройства");

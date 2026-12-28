@@ -19,6 +19,7 @@ from xml.etree import ElementTree
 
 import conditions
 import device
+import home
 import library
 import load
 import meta
@@ -231,14 +232,15 @@ def choose_proxy(body):
 
 
 def take(key, body):
-    fields(body, {"minutes": int, "phone": str, "group": str, "country": str, "android": str, "root": bool, "clean": bool, "proxy": str, "screen": str})
+    fields(body, {"minutes": int, "phone": str, "group": str, "country": str, "android": str, "root": bool, "clean": bool, "proxy": str, "screen": str, "background": str})
     need(key, "create" if body.get("clean") else "control")
     minutes, lease = lasting(body), "ls_" + secrets.token_hex(12)
     clean = body.get("clean", False)
     if clean and body.get("root"):
         raise ApiError(403, "no_rights", "Телефон с Root создаёт администратор панели")
-    if clean and "phone" in body or not clean and ("proxy" in body or "screen" in body):
-        raise ApiError(400, "bad_request", "phone - для готового телефона, proxy и screen - только вместе с clean")
+    if clean and "phone" in body or not clean and ("proxy" in body or "screen" in body or "background" in body):
+        raise ApiError(400, "bad_request", "phone - для готового телефона, proxy, screen и background - только вместе с clean")
+    home.validate(body.get("background"))
     screens.get(body.get("screen", screens.BASIC))
     proxy = choose_proxy(body) if clean else None
     group = meta.line(body.get("group", ""), 40, "Группа")
@@ -295,7 +297,7 @@ def free(key, body, group):
 def build(lease, name, proxy, body, group, minutes):
     with device.lock(name):   # finish() waits for this, so a phone is never left without a lease
         try:
-            port = core.create(name, proxy, body.get("android") or core.images.versions()[0], False, body.get("root", False), False, body.get("screen", screens.BASIC))
+            port = core.create(name, proxy, body.get("android") or core.images.versions()[0], False, body.get("root", False), False, body.get("screen", screens.BASIC), background=body.get("background"))
             sql("UPDATE leases SET phone=? WHERE id=?", device.identity(name), lease)
             if group:
                 meta.change(name, {"group": group})

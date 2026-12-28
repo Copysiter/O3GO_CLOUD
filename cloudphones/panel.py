@@ -25,6 +25,7 @@ import conditions
 import device
 import files
 import gapps
+import home
 import images
 import knowledge
 import library
@@ -85,7 +86,7 @@ def image_for(android, google, root):
     return gapps.image(android) if google else images.base(android)
 
 
-def launch(name, port, android, google, root, certs, image, view):
+def launch(name, port, android, google, root, certs, image, view, *, background=None):
     _, _, width, height, dpi, *_ = screens.get(view)
     (device.DATA / name).mkdir(parents=True, exist_ok=True)
     # Only created here: the queue below starts phones one by one, also after a server reboot.
@@ -102,6 +103,8 @@ def launch(name, port, android, google, root, certs, image, view):
          "androidboot.redroid_fps=30",
          # Without this, phones with Google services may stay on a blank screen.
          *(["ro.setupwizard.mode=DISABLED"] if google else [])], timeout=900)
+    if background:
+        (device.folder(name) / "home-color").write_text(background)
     turn_on(name)
 
 
@@ -129,9 +132,12 @@ def restart(name):
     turn_on(name)
 
 
-def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, *, exclusive=False):
+def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, *, exclusive=False, background=None):
     if not NAME.fullmatch(name):
         raise UserError("Имя: латинские буквы, цифры и дефис, до 24 символов")
+    background = home.validate(background)
+    if background and not home.APK.is_file():
+        raise UserError("На сервере нет пакета Cloudephones Home")
     images.base(android)
     screens.get(view)
     if certs:
@@ -154,7 +160,7 @@ def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, 
         if proxy:
             proxies.apply(port, proxy)
         try:
-            launch(name, port, android, google, root, certs, image, view)
+            launch(name, port, android, google, root, certs, image, view, background=background)
         except Exception:
             if not any(p["name"] == name for p in phones()):
                 proxies.clear(port)
@@ -182,7 +188,7 @@ def _remove(name):
     traffic.forget(name)
     conditions.forget(name)
     notes.pop(name, None)
-    for key in (name, "certs " + name, "settings " + name, "apps " + name, "conditions " + name):
+    for key in (name, "certs " + name, "settings " + name, "apps " + name, "home " + name, "conditions " + name):
         start_after.pop(key, None)
 
 
@@ -198,7 +204,7 @@ def _reset(name):
     device.addresses.pop(name, None)
     run(["docker", "rm", "-f", f"cp-{name}"])
     shutil.rmtree(device.DATA / name)
-    for mark in ("key", "apps", "certs", "settings", "prepared"):
+    for mark in ("key", "apps", "certs", "settings", "prepared", "home-installed"):
         (device.folder(name) / mark).unlink(missing_ok=True)
     traffic.forget(name)
     launch(name, phone["port"], phone["android"], phone["google"], phone["root"], phone["certs"], image, phone["screen"]["id"])
@@ -255,6 +261,21 @@ def give_conditions(name):
         start_after["conditions " + name] = time.time() + 120
 
 
+def prepare_home(name):
+    # A transient ADB outage should not block other phones in the startup queue.
+    key = "home " + name
+    if time.time() < start_after.get(key, 0):
+        return
+    try:
+        home.provision(name)
+    except (UserError, OSError) as exc:
+        notes[name] = f"Рабочий стол не настроен: {exc}"
+        start_after[key] = time.time() + 30
+    else:
+        if start_after.pop(key, None) and notes.get(name, "").startswith("Рабочий стол"):
+            notes.pop(name, None)
+
+
 def start_next():
     """Start one waiting phone and wait for Android: several at once lose ADB (redroid-doc #904)."""
     queue = [p for p in phones() if p["wanted"] and not archives.busy(p["name"]) and p["state"] in ("exited", "created")
@@ -276,9 +297,14 @@ def start_next():
     deadline = time.time() + BOOT_LIMIT
     while time.time() < deadline:
         if device.booted(name):
-            device.ready.add(name)
-            notes.pop(name, None)
-            give_conditions(name)
+            with device.lock(name):
+                if not device.wanted(name) or archives.busy(name):
+                    return True
+                if name not in device.ready:
+                    notes.pop(name, None)
+                prepare_home(name)
+                device.ready.add(name)
+                give_conditions(name)
             return True
         phone = next((p for p in phones() if p["name"] == name), None)
         if not phone or not phone["wanted"]:
@@ -308,6 +334,7 @@ def maintain(name, snapshot=None):
                 return
             device.ready.add(name)
             notes.pop(name, None)
+        prepare_home(name)
         try:
             meta.prepare_once(name)   # turn the sound on, once
         except (UserError, OSError):
@@ -532,7 +559,8 @@ def act(name, body):
         adb(name, "get-state", timeout=5)
     elif kind == "apps":
         # Ask the launcher to show its drawer, without guessing swipe coordinates.
-        result = adb(name, "shell", "am", "start", "-a", "android.intent.action.ALL_APPS")
+        target = ["-n", home.ACTIVITY] if (device.STATE / name / "home-installed").exists() else []
+        result = adb(name, "shell", "am", "start", "-a", "android.intent.action.ALL_APPS", *target)
         if b"Error:" in result:
             raise UserError("Лаунчер не смог открыть список приложений")
     elif kind == "url":
@@ -719,7 +747,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/phones":
             self.need("view")
             taken = api.holders()
-            return self.reply(200, [p | {"lease": taken.get(p["name"]), "problem": notes.get(p["name"]), "log": traffic.describe(p["name"]), "load": load.phones.get(p["name"]),
+            return self.reply(200, [p | {"background": home.color(p["name"]), "lease": taken.get(p["name"]), "problem": notes.get(p["name"]), "log": traffic.describe(p["name"]), "load": load.phones.get(p["name"]),
                                          "conditions": conditions.read(p["name"]), "conditions_text": conditions.describe(p["name"]), "archiving": archives.busy(p["name"]), "checking": checks.owns(p["name"])}
                                     | meta.read(p["name"]) for p in phones()])
         m = re.fullmatch(r"/api/phones/([a-z0-9-]+)/(record|screen|video|log|log\.zip|modules|proxy)(?:\?.*)?", self.path)
@@ -845,7 +873,8 @@ class Handler(BaseHTTPRequestHandler):
             with device.lock(name):
                 port = create(name, proxy, str(version),
                           chosen.get("google") is True, chosen.get("root") is True, chosen.get("certs") is True,
-                              str(chosen.get("screen") or screens.BASIC), exclusive=body.get("exclusive") is True)
+                              str(chosen.get("screen") or screens.BASIC), exclusive=body.get("exclusive") is True,
+                              background=body.get("background", chosen.get("background")))
                 if template:
                     templates.finish(name, template)
                 if group:

@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cloudphones"))
 import panel
 import api
 import device
+import home
+import templates
 import library
 import meta
 import pool
@@ -34,7 +36,7 @@ class FleetTests(unittest.TestCase):
         for i, name in enumerate(("first", "second")):
             meta.change(name, {"group": name})
             self.rows.append(dict(name=name, id=device.identity(name), port=5601+i, state="running",
-                                  ready=True, wanted=True, android="13", root=False, google=False,
+                                  ready=True, wanted=True, android="13", root=False, google=False, certs=False,
                                   screen={"id":"basic"}, proxy=None, seen=None))
         self.phones = patch.object(device, "phones", side_effect=lambda: self.rows)
         self.phones.start()
@@ -51,6 +53,30 @@ class FleetTests(unittest.TestCase):
         token = api.add_key("integration",rights,group,1)["key"]
         self.assertNotIn(token,str(api.overview()))
         return api.who("Bearer "+token), token
+
+    def test_home_color_provisioning(self):
+        for invalid in ("#abc", "#abcdef ", "111111", "#000000;id", True, 123, ["#abcdef"]):
+            with self.assertRaises(proxies.UserError):
+                panel.create("bad", None, "13", False, False, background=invalid)
+        self.assertEqual(home.validate("#A1C2F3"), "#a1c2f3")
+        folder = device.folder("first")
+        with patch.object(device, "adb") as adb:
+            home.provision("first")
+            adb.assert_not_called()
+            (folder / "home-color").write_text("#a1c2f3")
+            adb.side_effect = [b"Success", b"Broadcast completed: result=0"]
+            with self.assertRaises(proxies.UserError):
+                home.provision("first")
+            self.assertFalse((folder / "home-installed").exists())
+            adb.reset_mock()
+            adb.side_effect = [b"Success", b"Broadcast completed: result=1", b"Success", home.ACTIVITY.encode(), b""]
+            home.provision("first")
+            self.assertEqual(adb.call_args_list[1].args[-1], "a1c2f3")
+            home.provision("first")
+            self.assertEqual(adb.call_count, 5)
+        with patch.object(templates, "FILE", self.root / "templates.json"):
+            saved = templates.save("Color", "first", [])
+            self.assertEqual(templates.get(saved["id"])["background"], "#a1c2f3")
 
     def test_scoped_lease(self):
         key, secret = self.key()

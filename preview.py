@@ -166,6 +166,10 @@ def main():
                 return b"connected\n"
             if "echo yes" in a[-1]:
                 return b"yes"
+            if "broadcast" in a:
+                return b"Broadcast completed: result=1"
+            if "resolve-activity" in a:
+                return panel.home.ACTIVITY.encode()
             if "screencap" in a:
                 return SCREEN
             return b"Success\n"

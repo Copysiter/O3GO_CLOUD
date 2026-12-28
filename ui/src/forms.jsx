@@ -1,4 +1,4 @@
-import { ClipboardPaste, HardDrive, Layers3, ShieldCheck } from 'lucide-react'
+import { ClipboardPaste, HardDrive, Layers3, ShieldCheck, Palette, Pipette, Check } from 'lucide-react'
 import { Upload, Input, useData, validApk } from './resources'
 import { types } from './proxy'
 import { Results } from './operations'
@@ -7,6 +7,61 @@ import { AudioLines, Copy, Cpu, ExternalLink, Eye, EyeOff, PanelTop } from './ic
 import { Button } from './ui/button'
 import { Choice, Field, IconButton, Message, Modal, Segment, Toggle } from './controls'
 import { api, command, notifyError, sendFile, streamModes } from './api'
+
+const colors = [
+  ['#35465d', 'Графит'],
+  ['#325e92', 'Синий'],
+  ['#266d70', 'Бирюзовый'],
+  ['#506749', 'Оливковый'],
+  ['#655388', 'Сиреневый'],
+  ['#95565d', 'Терракотовый'],
+  ['#d3c4ae', 'Песочный'],
+]
+
+function Background({ value, onChange }) {
+  const [last, setLast] = useState(colors[0][0])
+  return (
+    <div className="grid gap-2">
+      <Toggle
+        icon={Palette}
+        label="Однотонный фон"
+        checked={!!value}
+        onChange={(on) => {
+          if (value) setLast(value)
+          onChange(on ? last : null)
+        }}
+      />
+      {value && (
+        <div className="home-colors" role="group" aria-label="Цвет рабочего стола">
+          {colors.map(([hex, title]) => (
+            <button
+              type="button"
+              key={hex}
+              title={title}
+              aria-label={title}
+              aria-pressed={value === hex}
+              style={{ backgroundColor: hex }}
+              onClick={() => onChange(hex)}
+            >
+              {value === hex && <Check size={16} color={hex === '#d3c4ae' ? '#17191e' : 'white'} />}
+            </button>
+          ))}
+          <label title="Выбрать другой цвет" className="home-custom">
+            <span aria-hidden className="size-4 rounded-full border" style={{ backgroundColor: value }} />
+            <Pipette size={14} />
+            <span>{value.toUpperCase()}</span>
+            <input
+              type="color"
+              aria-label="Свой цвет"
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+            />
+          </label>
+        </div>
+      )}
+    </div>
+  )
+}
 
 const versions = ['12', '13', '14', '15', '16']
 const androidOptions = versions.map((v) => [v, 'Android ' + v])
@@ -70,6 +125,8 @@ export default function Form({
   const [results, setResults] = useState([])
   const free = pool?.filter((x) => !x.phones.length) || []
   const preset = templates?.find((x) => x.id === template)
+  const [picked, setPicked] = useState(undefined)
+  const background = picked !== undefined ? picked : preset ? (preset.background ?? null) : colors[0][0]
   const [android, setAndroid] = useState('13'),
     [google, setGoogle] = useState(false),
     [root, setRoot] = useState(false)
@@ -149,6 +206,7 @@ export default function Form({
               google,
               root,
               screen,
+              background,
               type,
               group: values.group,
               template: preset?.id,
@@ -266,7 +324,10 @@ export default function Form({
                   label="Шаблон"
                   options={[['none', 'Без шаблона'], ...templates.map((t) => [t.id, t.title])]}
                   value={template}
-                  onChange={setTemplate}
+                  onChange={(id) => {
+                    setTemplate(id)
+                    setPicked(undefined)
+                  }}
                 />
               )}
               <Field label="Имя телефона" id="device-name">
@@ -339,6 +400,7 @@ export default function Form({
                 )}
                 {proxyFields}
               </div>
+              <Background key={template} value={background} onChange={setPicked} />
               {!preset && (
                 <div className="grid gap-2 border-t pt-3">
                   <Toggle

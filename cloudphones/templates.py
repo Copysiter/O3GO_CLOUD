@@ -6,6 +6,7 @@ import threading
 from pathlib import Path
 
 import device
+import home
 import images
 import library
 import meta
@@ -48,7 +49,7 @@ def save(title, name, apps):
         library.find(str(file))
     phone, extra = device.find(name), meta.read(name)
     item = {"id": secrets.token_hex(4), "title": title, "apps": [str(x) for x in apps], "screen": phone["screen"]["id"],
-            **{k: phone[k] for k in SYSTEM}, **{k: extra[k] for k in LATER}}
+            "background": home.color(name), **{k: phone[k] for k in SYSTEM}, **{k: extra[k] for k in LATER}}
     with guard:
         items = load()
         if any(x["title"] == title for x in items):
