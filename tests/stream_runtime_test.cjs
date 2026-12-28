@@ -27,7 +27,7 @@ async function main() {
       sockets = [],
       packets = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.route("http://127.0.0.1:8000/**", (route) => {
+    const serve = (route) => {
       const file = new URL(route.request().url()).pathname.slice(1);
       if (file.startsWith("api/")) return route.fulfill({ json: {} });
       if (file === "phone.html" || file === "phone.js")
@@ -51,7 +51,9 @@ async function main() {
             ? "text/css"
             : "image/png",
       });
-    });
+    };
+    await page.route("http://127.0.0.1:8000/**", serve);
+    await page.route("https://panel.example.test:8443/**", serve);
     await page.routeWebSocket("ws://127.0.0.1:8000/**", (ws) => {
       const url = new URL(ws.url());
       sockets.push(url);
@@ -102,6 +104,16 @@ async function main() {
     assert.equal(auto.get("maxFps"), "15");
     assert.equal(auto.get("audio"), "true");
     assert.equal(auto.get("maxSize"), "656");
+    await page.routeWebSocket("wss://panel.example.test:8443/**", (ws) =>
+      sockets.push(new URL(ws.url())),
+    );
+    await page.goto(
+      src.replace("http://127.0.0.1:8000", "https://panel.example.test:8443") +
+        "&codec=h264&audio=false",
+    );
+    await wait(() => sockets.length === 5, "HTTPS player did not connect");
+    assert.equal(sockets.at(-1).origin, "wss://panel.example.test:8443");
+    assert.equal(sockets.at(-1).pathname, "/api/stream");
     assert.deepEqual(errors, []);
     console.log(
       "PASS: packaged SDK, auth path, bounded video profiles, audio and 100 MOVE samples in a burst → " +

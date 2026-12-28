@@ -998,4 +998,6 @@ if __name__ == "__main__":
     threading.Thread(target=forever, args=(conditions.interrupt, 1), daemon=True).start()
     threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", api.PORT), api.Handler).serve_forever, daemon=True).start()
     threading.Thread(target=runtime.sample_loop, name="host-metrics", daemon=True).start()
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    # The optional TLS listener owns the public port and forwards locally.
+    listen_port = int(os.environ.get("CP_PANEL_PORT", PORT))
+    ThreadingHTTPServer(("127.0.0.1", listen_port), Handler).serve_forever()

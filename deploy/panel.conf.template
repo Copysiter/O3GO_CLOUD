@@ -1,0 +1,52 @@
+# Included in nginx's http context. Substitute the server's IP for __IP__.
+map $http_origin $player_origin {
+    default "";
+    "https://__IP__:8200" "http://127.0.0.1:8000";
+}
+limit_req_zone $binary_remote_addr zone=panel_login:1m rate=1r/s;
+server {
+    listen 0.0.0.0:8200 ssl;
+    server_name __IP__;
+    ssl_certificate /var/lib/o3go-cloud/le/live/o3go-cloud/fullchain.pem;
+    ssl_certificate_key /var/lib/o3go-cloud/le/live/o3go-cloud/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 1024m;
+    proxy_http_version 1.1;
+    proxy_set_header Host 127.0.0.1:8200;
+    proxy_set_header Connection "";
+    proxy_read_timeout 960s;
+    proxy_request_buffering off;
+    proxy_buffering off;
+    proxy_cookie_flags cp_session secure httponly samesite=strict;
+
+    # Preserve plaintext HTTP only for the existing loopback SSH tunnel and
+    # the private session check made by the stream service.
+    error_page 497 = @plain;
+    location @plain {
+        if ($remote_addr != 127.0.0.1) { return 308 https://__IP__:8200$request_uri; }
+        proxy_set_header Host $http_host;
+        proxy_cookie_flags off;
+        proxy_pass http://127.0.0.1:18200;
+    }
+
+    location = /api/login {
+        if ($http_host != "__IP__:8200") { return 421; }
+        limit_req zone=panel_login burst=5 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:18200;
+    }
+
+    location = /api/stream-access { return 403; }
+    location ~ "^/(phone\.(html|js)|([0-9]+\.)?ws-scrcpy\.(umd\.js|css)|[a-f0-9]{20}\.png|api/(stream|settings(/device)?|auth/me|capabilities|devices/screen-state))$" {
+        if ($http_host != "__IP__:8200") { return 421; }
+        proxy_set_header Host 127.0.0.1:8000;
+        proxy_set_header Origin $player_origin;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection upgrade;
+        proxy_pass http://127.0.0.1:8000;
+    }
+    location / {
+        if ($http_host != "__IP__:8200") { return 421; }
+        proxy_pass http://127.0.0.1:18200;
+    }
+}

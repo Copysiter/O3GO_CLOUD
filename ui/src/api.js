@@ -51,7 +51,13 @@ export const streamModes = [
   ['auto', 'Авто'],
   ['still', 'Снимок'],
 ]
-export const streamOrigin = location.port === '28200' ? 'http://127.0.0.1:28000' : 'http://127.0.0.1:8000'
+// HTTPS serves the panel and player on the same origin. SSH uses two ports.
+export const streamOrigin =
+  location.protocol === 'https:'
+    ? location.origin
+    : location.port === '28200'
+      ? 'http://127.0.0.1:28000'
+      : 'http://127.0.0.1:8000'
 export function streamURL(phone, mode, audio) {
   const url = new URL('/phone.html', streamOrigin)
   const params = { device: '127.0.0.1:' + phone.port, deviceKind: 'phone', audio: String(audio) }

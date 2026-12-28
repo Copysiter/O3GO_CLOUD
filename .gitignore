@@ -1,6 +1,7 @@
 # The local VM contains its SSH key, disks, on-device content and logs.
 /.cloudphones-vm/
 /.runtime/
+/.tls/
 .env
 .env.*
 *.pem

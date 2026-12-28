@@ -1,7 +1,9 @@
 // Served on the existing ws-scrcpy-web origin. No arbitrary WS target or parent.
 (() => {
-  const panel =
-    location.port === "28000"
+  const secure = location.protocol === "https:";
+  const panel = secure
+    ? location.origin
+    : location.port === "28000"
       ? "http://127.0.0.1:28200"
       : "http://127.0.0.1:8200";
   const params = new URLSearchParams(location.search);
@@ -39,11 +41,12 @@
       const target = new URL(url, location.href);
       if (
         target.host !== location.host ||
-        target.protocol !== "ws:" ||
+        !["ws:", "wss:"].includes(target.protocol) ||
         target.searchParams.get("udid") !== device ||
         !["probe", "stream"].includes(target.searchParams.get("action"))
       )
         throw Error("Invalid stream");
+      if (secure) target.protocol = "wss:";
       target.pathname = "/api/stream";
       super(target.href, ...args);
       this.addEventListener("close", () => clearTimeout(this.timer), {
