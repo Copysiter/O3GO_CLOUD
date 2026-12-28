@@ -148,6 +148,28 @@ class FleetTests(unittest.TestCase):
         meta.save_group("Team", remove=True)
         self.assertEqual(meta.groups(), [])
 
+    def test_proxy_country_fallback(self):
+        pool.add("example.org:1080:user:secret", "socks5")
+        trace = b"h=1.1.1.1\nip=203.0.113.7\nloc=MX\n"
+        for primary in (proxies.UserError("timeout"), b"ip=192.0.2.1\n"):
+            with patch.object(proxies, "run", side_effect=[
+                primary, trace, b"ip=203.0.113.8\nloc=US\n"
+            ]) as run:
+                pool.check(pool.load()[0]["id"])
+                seen = pool.listing()[0]["seen"]
+                self.assertEqual((seen["ip"], seen["country"], seen["changes"]), ("203.0.113.7", "MX", True))
+                self.assertEqual([c.args[0][-1] for c in run.call_args_list],
+                                 [*proxies.TRACE_URLS, proxies.TRACE_URLS[-1]])
+                self.assertTrue(all(b"secret" in c.kwargs["input"] for c in run.call_args_list))
+
+    def test_proxy_ip_only(self):
+        for reply in (b'"203.0.113.7"\n', b'203.0.113.7'):
+            with patch.object(proxies, "run", side_effect=[
+                b"error 1.1.1.1", b"h=1.1.1.1\nloc=MX\n", reply, reply
+            ]):
+                result = proxies.seen_from()
+                self.assertEqual((result["ip"], result["country"], result["changes"]), ("203.0.113.7", None, False))
+
     def test_proxy_import_preview_and_validation(self):
         rows = "EXAMPLE.org:1080:user:secret\nexample.org:1080\nhttp://example.org:1080"
         self.assertEqual(pool.add(rows, "socks5", preview=True), {"added": 2, "repeated": 1})

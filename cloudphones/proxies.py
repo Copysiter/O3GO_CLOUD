@@ -1,3 +1,4 @@
+import ipaddress
 import json
 import os
 import re
@@ -11,7 +12,7 @@ from urllib.parse import unquote, urlsplit
 DIR = Path(__file__).resolve().parent / "proxy"
 HOST = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
 PRIVATE = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,169.254.0.0/16"
-TRACE_URL = "https://www.cloudflare.com/cdn-cgi/trace"   # answers with the IP and its country
+TRACE_URLS = ("https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace")
 COUNTRY = re.compile(r"_c_([A-Za-z]{2})(?=_|$)")        # the country inside an Infatica login
 CHECK_URLS = ("https://ipv4-internet.yandex.net/api/v0/ip", "https://api.ipify.org")
 
@@ -197,23 +198,42 @@ def clear(port):
 
 
 def look(url, *way, input=None):
+    limit = 6 if url in TRACE_URLS else 12
     try:
-        out = run(["curl", "-4", "-sS", "--fail", "--max-time", "12", *way, url], timeout=15, input=input)
+        out = run(["curl", "-4", "-sS", "--fail", "--max-time", str(limit), *way, url],
+                  timeout=limit + 3, input=input)
     except UserError:
         return None
-    ip = re.search(rb"(?:^|ip=|[^=\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])", out, re.M)
-    country = re.search(rb"^loc=([A-Z]{2})\s*$", out, re.M)
-    return ip and {"ip": ip[1].decode(), "country": country and country[1].decode()}
+    # Trace also includes the destination host (h=1.1.1.1). Only ip= is the exit IP.
+    fields = dict(line.split(b"=", 1) for line in out.splitlines() if b"=" in line)
+    raw = fields.get(b"ip", out.strip())
+    try:
+        # Yandex returns a JSON string, ipify returns plain text.
+        ip = str(ipaddress.IPv4Address(json.loads(raw) if raw.startswith(b'"') else raw.decode("ascii")))
+    except ValueError:
+        return None
+    country = fields.get(b"loc", b"")
+    return {"ip": ip, "country": country.decode() if re.fullmatch(rb"[A-Z]{2}", country) else None}
 
 
 def seen_from(*way, input=None):
     """What the internet sees: IP, its country, and whether the IP changes with every connection."""
-    for url in (TRACE_URL, *CHECK_URLS):
-        seen = look(url, *way, input=input)
-        if seen:
-            again = look(url, *way, input=input)
-            return seen | {"changes": bool(again and again["ip"] != seen["ip"]), "time": int(time.time())}
-    return None
+    seen = None
+    for source in TRACE_URLS:
+        result = look(source, *way, input=input)
+        if result:
+            url, seen = source, result
+            if seen["country"]:
+                break
+    if not seen:
+        for url in CHECK_URLS:
+            seen = look(url, *way, input=input)
+            if seen:
+                break
+    if not seen:
+        return None
+    again = look(url, *way, input=input)
+    return seen | {"changes": bool(again and again["ip"] != seen["ip"]), "time": int(time.time())}
 
 
 def check_direct(p):

@@ -174,6 +174,8 @@ def main():
                 return SCREEN
             return b"Success\n"
         if a[0] == "curl":
+            if a[-1] == proxies.TRACE_URLS[-1]:
+                return b"h=1.1.1.1\nip=203.0.113.7\nloc=MX\n"
             return b"203.0.113.7\n"
         if a[:3] == ["ip", "rule", "show"]:
             return b"demo\n" if a[4] in rules else b""

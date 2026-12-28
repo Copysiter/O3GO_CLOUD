@@ -185,9 +185,13 @@ async function run() {
     await text("Проверить найденные");
     await click("Проверить");
     await text("Прокси работает · 203.0.113.7");
+    const flags = page.locator('.px-grid svg[aria-label="Мексика"]');
+    await flags.first().waitFor();
+    assert.equal(await flags.count(), 1);
     await click("Очистить поиск");
     await click("Проверить все");
     await page.getByText("Проверено 2 · Ошибок 0").waitFor();
+    await flags.nth(1).waitFor();
     await click("Телефоны");
     await click("Шаблоны");
     await click("Новый шаблон");

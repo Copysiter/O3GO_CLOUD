@@ -50,17 +50,25 @@ function Empty({ icon: Icon, title, text, children }) {
   )
 }
 function codeOf(p) {
-  const code = p.region || p.seen?.country || p.country
+  const code = p.seen?.country || p.region || p.country
   return /^[A-Z]{2}$/.test(code) ? code : ''
 }
 function country(p) {
   const code = codeOf(p)
-  return code ? regions.of(code) : 'Другая страна'
+  return code ? regions.of(code) : p.seen?.ip ? 'Страна не определена' : 'Страна не указана'
 }
 const address = (p) => p.host + ':' + p.port
 const title = (p) => p.title || p.host
 const protocol = (p) => p.type.toUpperCase()
 const flags = {
+  MX: (
+    <>
+      <path fill="#006847" d="M0 0h6v12H0z" />
+      <path fill="#ce1126" d="M12 0h6v12h-6z" />
+      <path fill="#966b38" d="M7.6 4.5l1.5.4 1.5-.6-.8 1.6.6 1-1.6-.4-.8.5.4-1.5z" />
+      <path fill="none" stroke="#548350" strokeWidth=".55" d="M7.1 6a1.9 1.9 0 0 0 3.8 0" />
+    </>
+  ),
   JP: (
     <>
       <circle cx="9" cy="6" r="3.5" fill="#c53e59" />
@@ -120,7 +128,7 @@ function Flag({ item }) {
       </svg>
     )
   return code ? (
-    <span className="px-flag" aria-hidden>
+    <span className="px-flag" role="img" aria-label={country(item)}>
       {String.fromCodePoint(...[...code].map((c) => 127397 + c.charCodeAt(0)))}
     </span>
   ) : (
@@ -158,6 +166,12 @@ export function Details({ item: p }) {
         <span>Внешний IP</span>
         <b>{p.seen?.ip || (p.seen ? 'Нет ответа' : 'Не проверен')}</b>
       </div>
+      {p.seen?.country && (p.region || p.country) && p.seen.country !== (p.region || p.country) && (
+        <p className="px-warning">
+          Страна по IP — {country(p)}. В настройках указана другая страна —{' '}
+          {regions.of(p.region || p.country)}.
+        </p>
+      )}
       {(p.rotation || p.seen?.changes) && (
         <p className="px-warning">IP может меняться при каждом подключении.</p>
       )}
@@ -249,8 +263,8 @@ function Profile({ item, close, mutate }) {
     [port, setPort] = useState(String(item?.port || 1080))
   const [rotation, setRotation] = useState(!!item?.rotation),
     [clearAuth, clear] = useState(false)
-  const [region, setRegion] = useState(codeOf(item || {}) || 'none')
-  const countries = [['none', 'Другая страна'], ...countryOptions(codeOf(item || {}))]
+  const [region, setRegion] = useState(item?.region || 'none')
+  const countries = [['none', 'Автоматически'], ...countryOptions(item?.region || codeOf(item || {}))]
   return (
     <Editor
       title={item ? 'Изменить прокси' : 'Новый прокси'}
