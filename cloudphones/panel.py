@@ -11,6 +11,7 @@ import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -592,17 +593,25 @@ def available(name):
         raise UserError("Телефон занят проверкой или программой API")
 
 
+@lru_cache(maxsize=1)
+def country_flags():
+    # Only the bundled two-letter flags are public. Keep the catalogue and other files private.
+    with zipfile.ZipFile(HERE / "flags.zip") as flags:
+        return {name: flags.read(name) for name in flags.namelist()
+                if re.fullmatch(r"flags/4x3/[a-z]{2}\.svg", name)}
+
+
 class Handler(BaseHTTPRequestHandler):
     disable_nagle_algorithm = True
     timeout = 120
 
-    def reply(self, code, body, kind="application/json", cookie=None):
+    def reply(self, code, body, kind="application/json", cookie=None, *, cache="no-store"):
         if not isinstance(body, bytes):
             body = json.dumps(body, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("X-Content-Type-Options", "nosniff")
         if cookie:
@@ -628,6 +637,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.command == "GET" and self.path == "/":
                 return self.reply(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+            if self.command == "GET" and self.path.startswith("/flags/"):
+                image = country_flags().get(self.path[1:].split("?", 1)[0])
+                if not image:
+                    return self.reply(404, {"error": "Флаг не найден"})
+                return self.reply(200, image, "image/svg+xml", cache="public, max-age=86400")
             if accounts.handle(self):
                 return
             work()

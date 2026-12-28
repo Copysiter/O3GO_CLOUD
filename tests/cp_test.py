@@ -79,6 +79,10 @@ def ok(label, cond):
 P = "/api/phones"
 ok("anonymous denied", req("GET", P, Cookie="")[0] == 401)
 ok("index", req("GET", "/")[0] == 200)
+status, flag = req("GET", "/flags/4x3/mx.svg?v=1", Cookie="")
+ok("SVG flag", status == 200 and b"<svg" in flag and b"flag-icons-mx" in flag)
+ok("only country flags exposed", all(req("GET", "/flags/" + name)[0] == 404 for name in
+                                     ("4x3/zz.svg", "1x1/us.svg", "../index.html", "4x3/../../country.json")))
 ok("foreign Host blocked", req("GET", P, Host="evil.test")[0] == 403)
 ok("POST without header blocked", req("POST", P, {"name": "x"}, X_Panel="0")[0] == 403 and not box)
 for bad in ("../x", "A", "", "-a", "a;b", "a" * 25): ok(f"bad name {bad!r}", req("POST", P, {"name": bad})[0] == 400)

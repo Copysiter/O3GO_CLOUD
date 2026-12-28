@@ -5,6 +5,8 @@ import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 process.chdir(fileURLToPath(new URL('.', import.meta.url)))
 mkdirSync('.build', { recursive: true })
+const countries = JSON.parse(read('node_modules/flag-icons/country.json', 'utf8'))
+const flagCodes = countries.filter((x) => x.iso || x.code === 'xk').map((x) => x.code.toUpperCase())
 execFileSync(
   process.execPath,
   [
@@ -23,7 +25,13 @@ const result = await build({
   jsx: 'automatic',
   platform: 'browser',
   format: 'iife',
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: {
+    'process.env.NODE_ENV': '"production"',
+    __FLAG_CODES__: JSON.stringify(flagCodes),
+    __FLAG_VERSION__: JSON.stringify(
+      JSON.parse(read('node_modules/flag-icons/package.json', 'utf8')).version
+    ),
+  },
   charset: 'utf8',
   write: false,
   minify: true,

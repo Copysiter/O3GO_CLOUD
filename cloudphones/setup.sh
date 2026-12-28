@@ -74,7 +74,7 @@ docker network inspect cloudphones >/dev/null 2>&1 ||
   docker network create --subnet 10.77.0.0/24 -o com.docker.network.bridge.enable_icc=false cloudphones
 
 install -d -m 700 "$APP" "$APP"/data
-install -m 644 "$HERE"/*.py "$HERE/magisk.rc" "$HERE/index.html" "$HERE/home.apk" "$APP"/
+install -m 644 "$HERE"/*.py "$HERE/magisk.rc" "$HERE/index.html" "$HERE/flags.zip" "$HERE/home.apk" "$APP"/
 python3 "$APP/accounts.py" bootstrap
 if [ -d "$HERE/../docs" ]; then
   install -d -m 700 "$APP/knowledge" "$APP/knowledge/diary"

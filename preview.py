@@ -110,13 +110,13 @@ class DemoHandler(panel.Handler):
         self.send_header("Content-Security-Policy", "connect-src 'self'; frame-src 'none'; form-action 'self'")
         super().end_headers()
 
-    def reply(self, code, body, kind="application/json", cookie=None):
+    def reply(self, code, body, kind="application/json", cookie=None, **options):
         if self.path == "/" and isinstance(body, bytes):
             # Also keep "Open in a new tab" links on the demo origin.
             origin = f"http://127.0.0.1:{panel.PORT}".encode()
             for port in (8000, 28000):
                 body = body.replace(f"http://127.0.0.1:{port}".encode(), origin)
-        super().reply(code, body, kind, cookie)
+        super().reply(code, body, kind, cookie, **options)
 
 
 def main():

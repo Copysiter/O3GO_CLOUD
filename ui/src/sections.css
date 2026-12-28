@@ -436,10 +436,6 @@
 :root[data-scale] .px-grid th:last-child {
   text-align: right;
 }
-.px-flag {
-  font-size: 20px;
-  line-height: 1;
-}
 .px-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -554,9 +550,22 @@
 .px-country {
   width: 18px;
   height: 13px;
+  object-fit: cover;
   flex-shrink: 0;
   border-radius: 3px;
   overflow: hidden;
+}
+@media (max-width: 725px) {
+  .device-bottom .px-country {
+    width: 16px;
+    height: 11px;
+  }
+}
+@media (max-width: 440px) {
+  .device-bottom .px-country {
+    width: 14px;
+    height: 10px;
+  }
 }
 .px-details strong {
   color: var(--fg);

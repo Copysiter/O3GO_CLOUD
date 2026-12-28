@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import { api, command } from './api'
+import { Flag, flagCodes, regions } from './flag'
 import { Button } from './ui/button'
 import { Choice, Field, IconButton, Message, Modal, Toggle } from './controls'
 import {
@@ -29,13 +30,8 @@ export const types = [
   ['socks5', 'SOCKS5'],
   ['http', 'HTTP'],
 ]
-const regions = new Intl.DisplayNames(['ru'], { type: 'region', style: 'short' })
-const codes =
-  'AM AR AT AE AU AZ BE BG BR BY CA CH CN CZ DE DK EE ES FI FR GB GE GR HK HU ID IE IL IN IT JP KG KZ LT LV MD MX MY NL NO PH PL PT RO RS RU SE SG TH TR UA US UZ VN ZA'.split(
-    ' '
-  )
 export function countryOptions(current) {
-  return [...new Set([current, ...codes].filter(Boolean))]
+  return [...new Set([current, ...flagCodes].filter(Boolean))]
     .map((c) => [c, regions.of(c)])
     .sort((a, b) => a[1].localeCompare(b[1], 'ru'))
 }
@@ -60,81 +56,6 @@ function country(p) {
 const address = (p) => p.host + ':' + p.port
 const title = (p) => p.title || p.host
 const protocol = (p) => p.type.toUpperCase()
-const flags = {
-  MX: (
-    <>
-      <path fill="#006847" d="M0 0h6v12H0z" />
-      <path fill="#ce1126" d="M12 0h6v12h-6z" />
-      <path fill="#966b38" d="M7.6 4.5l1.5.4 1.5-.6-.8 1.6.6 1-1.6-.4-.8.5.4-1.5z" />
-      <path fill="none" stroke="#548350" strokeWidth=".55" d="M7.1 6a1.9 1.9 0 0 0 3.8 0" />
-    </>
-  ),
-  JP: (
-    <>
-      <circle cx="9" cy="6" r="3.5" fill="#c53e59" />
-    </>
-  ),
-  NL: (
-    <>
-      <path fill="#b63743" d="M0 0h18v4H0z" />
-      <path fill="#3058a3" d="M0 8h18v4H0z" />
-    </>
-  ),
-  DE: (
-    <>
-      <path fill="#292a2f" d="M0 0h18v4H0z" />
-      <path fill="#dc4645" d="M0 4h18v4H0z" />
-      <path fill="#f3c952" d="M0 8h18v4H0z" />
-    </>
-  ),
-  FI: (
-    <>
-      <path fill="#325793" d="M5 0h3v12H5zM0 4.5h18v3H0z" />
-    </>
-  ),
-  US: (
-    <>
-      <path stroke="#d95356" d="M0 .5h18M0 2.4h18M0 4.2h18M0 6h18M0 7.9h18M0 9.7h18M0 11.5h18" />
-      <path fill="#3c598e" d="M0 0h8v6H0z" />
-      <path stroke="white" strokeWidth=".7" strokeDasharray=".9 1" d="M.8 1.5h7M.8 3h7M.8 4.5h7" />
-    </>
-  ),
-  FR: (
-    <>
-      <path fill="#335891" d="M0 0h6v12H0z" />
-      <path fill="#de5351" d="M12 0h6v12h-6z" />
-    </>
-  ),
-  SE: (
-    <>
-      <path fill="#2675af" d="M0 0h18v12H0z" />
-      <path fill="#ffe479" d="M5 0h2v12H5zM0 5h18v2H0z" />
-    </>
-  ),
-}
-function Flag({ item }) {
-  const code = codeOf(item)
-  if (flags[code])
-    return (
-      <svg
-        className="px-country"
-        aria-label={country(item)}
-        role="img"
-        viewBox="0 0 18 12"
-        preserveAspectRatio="none"
-      >
-        <path fill="#f9fafc" d="M0 0h18v12H0z" />
-        {flags[code]}
-      </svg>
-    )
-  return code ? (
-    <span className="px-flag" role="img" aria-label={country(item)}>
-      {String.fromCodePoint(...[...code].map((c) => 127397 + c.charCodeAt(0)))}
-    </span>
-  ) : (
-    <Globe />
-  )
-}
 function Status({ seen }) {
   if (!seen) return <span className="text-muted-foreground">Не проверен</span>
   return (
@@ -151,7 +72,7 @@ export function Details({ item: p }) {
   return (
     <div className="px-details">
       <div className="row">
-        <Flag item={p} />
+        <Flag code={codeOf(p)} fallback={<Globe />} />
         <strong>{title(p)}</strong>
       </div>
       <div className="pair">
@@ -624,7 +545,7 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
                           title="Посмотреть строку подключения, внешний IP и связанные телефоны"
                           onClick={() => open('info', item)}
                         >
-                          <Flag item={item} />
+                          <Flag code={codeOf(item)} fallback={<Globe />} />
                           <span>
                             <strong>{title(item)}</strong>
                             <small>{country(item)}</small>

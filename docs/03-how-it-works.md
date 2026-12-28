@@ -15,6 +15,7 @@
 | `panel.py` | HTTP API и команды Docker и ADB |
 | `panel_runtime.py` | JPEG через Pillow, показатели VM и журнал |
 | `index.html` | Статическая сборка интерфейса из `ui/` |
+| `flags.zip` | Локальные SVG-флаги для таблиц и карточек. В архиве также есть автономный каталог и лицензия MIT |
 | `phone.html`, `phone.js` | Встраиваемый плеер для локального ws-scrcpy-web |
 | `proxies.py` | Прокси, маршруты, блокировка утечек |
 | `gapps.py` | Образы с Google-сервисами (MindTheGapps) |

@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "flags": "python3 flags.py",
     "build": "node build.mjs",
     "test": "npm run build && node ../tests/stream_ui_test.cjs && node ../tests/layout_ui_test.cjs && node ../tests/stream_runtime_test.cjs && node ../tests/stream_access_test.cjs && node ../tests/stream_tools_test.cjs && node ../tests/archive_ui_test.cjs && node ../tests/auth_ui_test.cjs && node ../tests/fleet_ui_test.cjs",
     "format": "prettier --write src build.mjs ../tests/stream_ui_test.cjs ../tests/layout_ui_test.cjs"
@@ -17,6 +18,7 @@
     "@tailwindcss/cli": "4.3.5",
     "clsx": "2.1.1",
     "esbuild": "0.28.2",
+    "flag-icons": "7.10.0",
     "lucide-react": "1.96.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

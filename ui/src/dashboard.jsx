@@ -33,6 +33,7 @@ import {
   X,
 } from './icons'
 import { Bulk, SelectAll } from './bulk'
+import { Flag } from './flag'
 import { Checkbox } from './ui/checkbox'
 import {
   DropdownMenu,
@@ -228,11 +229,6 @@ function Operations({ p, actions: a }) {
   )
 }
 function ProxyButton({ p, actions }) {
-  const code = p.seen?.country
-  const flag =
-    p.proxy && /^[A-Z]{2}$/.test(code)
-      ? String.fromCodePoint(...[...code].map((c) => 127397 + c.charCodeAt(0)))
-      : null
   if (!actions.can('proxy') || actions.busy.has(p.name))
     return <span className="truncate">{p.proxy || 'Без прокси'}</span>
   return (
@@ -242,12 +238,8 @@ function ProxyButton({ p, actions }) {
       aria-label={'Прокси · ' + p.name}
       title={p.proxy ? p.proxy + ' · ' + checkStatus(p.seen) : 'Настроить прокси'}
     >
-      {flag ? (
-        <span aria-hidden title={code}>
-          {flag}
-        </span>
-      ) : p.proxy ? (
-        <Shield className="!size-3.5 text-good" />
+      {p.proxy ? (
+        <Flag code={p.seen?.country} fallback={<Shield className="!size-3.5 text-good" />} />
       ) : (
         <Globe className="!size-3.5" />
       )}

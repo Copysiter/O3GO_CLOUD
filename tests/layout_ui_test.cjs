@@ -38,6 +38,12 @@ const assert = require("node:assert/strict");
   const mock = "http://127.0.0.1:18200/";
   try {
     await page.route("**/*", (route) => route.abort());
+    await page.route("**/flags/4x3/de.svg*", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        path: path.resolve(__dirname, "../ui/node_modules/flag-icons/flags/4x3/de.svg"),
+      }),
+    );
     await page.route(mock, (route) =>
       route.fulfill({
         contentType: "text/html; charset=utf-8",

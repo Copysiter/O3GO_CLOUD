@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Флаги мира · SVG</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f5f7;
+      --fg: #1e242c;
+      --paper: #fff;
+      --line: #dfe3e9;
+      --dim: #616875;
+      --blue: #245ad1;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #191b20;
+        --fg: #eff1f5;
+        --paper: #24272d;
+        --line: #363941;
+        --dim: #aeb6c4;
+        --blue: #a3bcff;
+      }
+    }
+    body {
+      margin: auto;
+      padding: clamp(16px, 4vw, 60px);
+      max-width: 1450px;
+      background: var(--bg);
+      color: var(--fg);
+      font:
+        15px/1.45 system-ui,
+        sans-serif;
+    }
+    header,
+    nav,
+    footer,
+    .switch {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header,
+    footer {
+      justify-content: space-between;
+    }
+    h1 {
+      font-size: clamp(28px, 4vw, 44px);
+      font-weight: 620;
+      letter-spacing: -0.04em;
+      margin: 0;
+    }
+    small,
+    footer,
+    output {
+      color: var(--dim);
+      font-size: 13px;
+    }
+    nav {
+      position: sticky;
+      top: 0;
+      padding: 20px 0;
+      background: var(--bg);
+      z-index: 1;
+    }
+    input,
+    .switch,
+    article {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+    input {
+      flex: 1 1 270px;
+      min-width: 0;
+      height: 44px;
+      padding: 0 15px;
+      color: inherit;
+      font: inherit;
+    }
+    .switch {
+      padding: 4px;
+      gap: 2px;
+    }
+    button {
+      color: var(--dim);
+      background: transparent;
+      border: 0;
+      border-radius: 8px;
+      font: inherit;
+      cursor: pointer;
+      height: 34px;
+      padding: 0 14px;
+    }
+    button[aria-pressed='true'] {
+      color: var(--fg);
+      background: var(--line);
+    }
+    main {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(158px, 45%), 1fr));
+      gap: 12px;
+    }
+    article {
+      min-width: 0;
+      display: grid;
+      grid-template-rows: 24px 110px auto;
+      text-align: center;
+      padding: 12px;
+    }
+    small {
+      font-size: 12px;
+      letter-spacing: 0.07em;
+      text-align: left;
+    }
+    article a {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    img {
+      height: 80px;
+      max-width: 100%;
+      border-radius: 4px;
+      box-shadow:
+        0 0 0 1px #80808033,
+        0 3px 7px #141a2612;
+    }
+    article:focus-within,
+    article:hover {
+      border-color: var(--blue);
+    }
+    article div {
+      overflow-wrap: anywhere;
+      align-self: center;
+      font-weight: 500;
+      line-height: 1.28;
+    }
+    main.compact {
+      grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
+      gap: 6px 12px;
+    }
+    .compact article {
+      grid-template: auto / 18px 1fr auto;
+      align-items: center;
+      text-align: left;
+      gap: 10px;
+      font-size: 14px;
+      padding: 8px 14px;
+      min-height: 44px;
+      border-radius: 9px;
+    }
+    .compact small {
+      order: 1;
+    }
+    .compact img {
+      width: 18px;
+      height: 13px;
+      object-fit: cover;
+      border-radius: 3px;
+      box-shadow: none;
+    }
+    .compact.square img {
+      width: 13px;
+    }
+    .compact a::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+    }
+    .compact article {
+      position: relative;
+    }
+    a {
+      color: var(--blue);
+    }
+    footer {
+      margin-top: 24px;
+    }
+    @media (max-width: 500px) {
+      nav {
+        gap: 6px;
+        padding: 12px 0;
+      }
+      main {
+        gap: 8px;
+      }
+      article {
+        padding: 9px;
+        font-size: 14px;
+      }
+      img {
+        height: 68px;
+      }
+      button {
+        padding: 0 9px;
+      }
+    }
+  </style>
+  <header>
+    <h1>Флаги мира</h1>
+    <output aria-live="polite"></output>
+  </header>
+  <nav>
+    <input type="search" placeholder="Поиск по названию или коду" aria-label="Поиск по названию или коду" />
+    <div class="switch" aria-label="Пропорции" role="group">
+      <button aria-pressed="true" data-size="4x3">4 : 3</button>
+      <button aria-pressed="false" data-size="1x1">1 : 1</button>
+    </div>
+    <button id="iso" aria-pressed="false">Только ISO</button>
+    <button id="zoom" aria-pressed="false">Крупно</button>
+  </nav>
+  <main class="compact"></main>
+  <footer>
+    <span>Нажмите на флаг, чтобы скачать SVG</span>
+    <span
+      ><a href="https://github.com/lipis/flag-icons">flag-icons __VERSION__</a> · Panayiotis Lipiridis ·
+      <a href="LICENSE.txt">MIT</a></span
+    >
+  </footer>
+  <script>
+    const flags = __FLAGS__
+    const grid = document.querySelector('main'),
+      search = document.querySelector('input'),
+      iso = document.querySelector('#iso')
+    const names = new Intl.DisplayNames(['ru'], { type: 'region' })
+    const special = {
+      afu: 'Африканский союз',
+      'sh-ac': 'Остров Вознесения',
+      asean: 'АСЕАН',
+      'pt-20': 'Азорские острова',
+      'es-pv': 'Страна Басков',
+      'bq-bo': 'Бонайре',
+      'es-ct': 'Каталония',
+      cefta: 'Центральноевропейское соглашение о свободной торговле',
+      eac: 'Восточноафриканское сообщество',
+      'gb-eng': 'Англия',
+      'es-ga': 'Галисия',
+      'iq-kr': 'Иракский Курдистан',
+      arab: 'Лига арабских государств',
+      'pt-30': 'Мадейра',
+      nato: 'НАТО',
+      'gb-nir': 'Северная Ирландия',
+      pc: 'Тихоокеанское сообщество',
+      'sh-hl': 'Остров Святой Елены',
+      'gb-sct': 'Шотландия',
+      'bq-se': 'Синт-Эстатиус',
+      'sh-ta': 'Тристан-да-Кунья',
+      xx: 'Неизвестный регион',
+      'gb-wls': 'Уэльс',
+    }
+    let size = '4x3'
+    for (const item of flags)
+      item.ru =
+        special[item.code] || (/^[a-z]{2}$/.test(item.code) && names.of(item.code.toUpperCase())) || item.name
+    flags.sort((a, b) => a.ru.localeCompare(b.ru, 'ru'))
+    function render() {
+      grid.classList.toggle('square', size === '1x1')
+      const q = search.value.toLowerCase().trim()
+      const items = flags.filter(
+        (f) =>
+          (f.iso || iso.getAttribute('aria-pressed') === 'false') &&
+          (q.length === 2 && /^[a-z]+$/.test(q)
+            ? f.code === q
+            : [f.code, f.name, f.ru].join(' ').toLowerCase().includes(q))
+      )
+      document.querySelector('output').textContent = 'Показано ' + items.length + ' из ' + flags.length
+      grid.replaceChildren(
+        ...items.map((f) => {
+          const card = document.createElement('article'),
+            code = document.createElement('small'),
+            name = document.createElement('div')
+          code.textContent = f.code.toUpperCase()
+          name.textContent = f.ru
+          const a = document.createElement('a'),
+            image = new Image()
+          a.href = image.src = f['flag_' + size]
+          image.alt = f.ru
+          a.download = f.code + '-' + size + '.svg'
+          a.title = 'Скачать ' + f.ru + ' · SVG'
+          a.append(image)
+          card.append(code, a, name)
+          return card
+        })
+      )
+    }
+    search.oninput = render
+    const zoom = document.querySelector('#zoom')
+    zoom.onclick = () => zoom.setAttribute('aria-pressed', !grid.classList.toggle('compact'))
+    iso.onclick = () => {
+      iso.setAttribute('aria-pressed', iso.getAttribute('aria-pressed') !== 'true')
+      render()
+    }
+    for (const b of document.querySelectorAll('[data-size]'))
+      b.onclick = () => {
+        size = b.dataset.size
+        for (const other of document.querySelectorAll('[data-size]'))
+          other.setAttribute('aria-pressed', other === b)
+        render()
+      }
+    render()
+  </script>
+</html>

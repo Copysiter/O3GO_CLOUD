@@ -149,6 +149,15 @@ async function run() {
     await save();
     await page.getByRole("dialog").waitFor({ state: "hidden" });
     assert.equal(await phoneProxy(), "SOCKS5 192.0.2.27:1080");
+    const cardFlag = page.locator(".device-bottom img.px-country").first();
+    await cardFlag.waitFor();
+    await cardFlag.evaluate((img) => img.decode());
+    for (const [width, w, h] of [[1366, 18, 13], [725, 16, 11], [440, 14, 10]]) {
+      await page.setViewportSize({ width, height: 840 });
+      const box = await cardFlag.boundingBox();
+      assert.deepEqual([box.width, box.height], [w, h]);
+    }
+    await page.setViewportSize({ width: 1366, height: 840 });
     const summary = await get("phones/demo-root/proxy?summary");
     assert.equal(summary.connection.country, "DE");
     assert.doesNotMatch(JSON.stringify(summary), /user_c_DE|testpass/);
@@ -185,13 +194,17 @@ async function run() {
     await text("Проверить найденные");
     await click("Проверить");
     await text("Прокси работает · 203.0.113.7");
-    const flags = page.locator('.px-grid svg[aria-label="Мексика"]');
+    const flags = page.locator('.px-grid img[alt="Мексика"]');
     await flags.first().waitFor();
+    const flagBox = await flags.first().boundingBox();
+    assert.deepEqual([flagBox.width, flagBox.height], [18, 13]);
     assert.equal(await flags.count(), 1);
     await click("Очистить поиск");
     await click("Проверить все");
     await page.getByText("Проверено 2 · Ошибок 0").waitFor();
     await flags.nth(1).waitFor();
+    await flags.evaluateAll((images) => Promise.all(images.map((img) => img.decode())));
+    assert.match(await flags.first().getAttribute("src"), /^\/flags\/4x3\/mx\.svg/);
     await click("Телефоны");
     await click("Шаблоны");
     await click("Новый шаблон");
