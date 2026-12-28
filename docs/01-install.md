@@ -36,27 +36,31 @@ OpenVZ и LXC не подходят.
 **Hetzner (вход под root):**
 ```powershell
 $k = "$env:USERPROFILE\.ssh\cloudphones_ed25519"
-scp -i $k -r ".\cloudphones" root@IP:/root/
+scp -i $k -r ".\cloudphones" ".\docs" root@IP:/root/
 ssh -i $k root@IP "bash /root/cloudphones/setup.sh"
 ```
 
 **AWS (вход под ubuntu):**
 ```powershell
 $k = "$env:USERPROFILE\.ssh\cloudphones_ed25519"
-scp -i $k -r ".\cloudphones" ubuntu@IP:/home/ubuntu/
+scp -i $k -r ".\cloudphones" ".\docs" ubuntu@IP:/home/ubuntu/
 ssh -i $k ubuntu@IP "sudo bash /home/ubuntu/cloudphones/setup.sh"
 ```
 
 Установщик остановится, если это не Ubuntu, если на сервере уже есть сайт или база, или если ядро не поддерживает binder.
 
-**Обновление** делается теми же командами. Телефоны и данные сохраняются.
+**Обновление.** Сохраните резервную копию рабочего каталога и конфигурации Docker. Дождитесь окончания операций с архивами. Установите весь комплект, включая видеосервис. Установщик сохраняет данные и повторно использует существующую БД. При первом запуске панель запоминает, какие контейнеры были включены, и переводит их на последовательный запуск. Автозапуск Docker для этих контейнеров отключается.
+
+На выделенном сервере с уже работающим Docker используйте `sudo bash cloudphones/setup.sh --existing-docker` из корня проекта. В этом режиме рабочий каталог находится в `/opt/o3go_cloud/.runtime`. Стандартная установка использует `/opt/cloudphones`. Повторяйте тот же режим при обновлении. Установщик копирует документы из соседнего с `cloudphones` каталога `docs` для раздела «Знания».
 
 ## 3. Вход в панель
 
 ```powershell
 ssh -i $k -L 8200:127.0.0.1:8200 -L 8000:127.0.0.1:8000 root@IP
 ```
-На AWS вместо `root` пиши `ubuntu`. Не закрывай это окно и открой http://127.0.0.1:8200. Из интернета панель не видна, пароля у неё нет: доступ защищает SSH.
+На AWS вместо `root` пиши `ubuntu`. Не закрывай это окно и открой http://127.0.0.1:8200. Панель требует входа и при подключении через SSH. Логин первого администратора — `admin`. На сервере выполните `sudo cat /opt/cloudphones/accounts/INITIAL-ADMIN-PASSWORD.txt` либо `sudo cat /opt/o3go_cloud/.runtime/accounts/INITIAL-ADMIN-PASSWORD.txt` для установки с существующим Docker. Смените временный пароль при входе. [Управление доступом](auth.md).
+
+По умолчанию архивы локальные. Для S3 настройте доступ службы и выполните проверку бакета в панели. [Инструкция по архивам](archive.md).
 
 ## 4. Полезные команды на сервере
 

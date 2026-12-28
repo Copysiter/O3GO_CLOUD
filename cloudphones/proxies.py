@@ -3,22 +3,28 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 DIR = Path(__file__).resolve().parent / "proxy"
 HOST = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
+PRIVATE = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,169.254.0.0/16"
+TRACE_URL = "https://www.cloudflare.com/cdn-cgi/trace"   # answers with the IP and its country
+COUNTRY = re.compile(r"_c_([A-Za-z]{2})(?=_|$)")        # the country inside an Infatica login
 CHECK_URLS = ("https://ipv4-internet.yandex.net/api/v0/ip", "https://api.ipify.org")
+
+seen_lock = threading.Lock()
 
 
 class UserError(Exception):
     pass
 
 
-def run(args, timeout=60):
+def run(args, timeout=60, input=None):
     try:
-        p = subprocess.run(args, capture_output=True, timeout=timeout)
+        p = subprocess.run(args, capture_output=True, timeout=timeout, input=input)
     except subprocess.TimeoutExpired:
         raise UserError("Команда не ответила вовремя")
     if p.returncode:
@@ -55,6 +61,8 @@ def parse(text, kind):
     if not host or not HOST.fullmatch(host) or not port or not 0 < port < 65536:
         raise UserError("Неверный прокси. Пример: host:port:логин:пароль")
     proxy = {"type": kind, "tag": "proxy", "server": host, "server_port": port}
+    if user and not (user + password).isprintable():
+        raise UserError("Недопустимые символы в логине или пароле")
     if user:
         proxy.update(username=user, password=password)
     return proxy
@@ -76,12 +84,59 @@ def config(port, proxy):
     }
 
 
-def describe(port):
+def saved(port):
     path = DIR / f"{port}.json"
-    if not path.exists():
-        return None
-    p = json.loads(path.read_text(encoding="utf-8"))["outbounds"][0]
+    return json.loads(path.read_text(encoding="utf-8"))["outbounds"][0] if path.exists() else None
+
+
+def short(p):
     return f"{'SOCKS5' if p['type'] == 'socks' else 'HTTP'} {p['server']}:{p['server_port']}"
+
+
+def country_of(p):
+    found = COUNTRY.search(p.get("username", ""))
+    return found and found[1].upper()
+
+
+def describe(port):
+    p = saved(port)
+    return p and short(p)
+
+
+def with_country(p, country):
+    if not re.fullmatch(r"[A-Za-z]{2}", country):
+        raise UserError("Страна - две латинские буквы, например US или DE")
+    if not country_of(p):
+        raise UserError("В логине этого прокси нет страны, смени строку целиком")
+    return p | {"username": COUNTRY.sub("_c_" + country.upper(), p["username"], count=1)}
+
+
+def full(p):
+    """Everything about the proxy, the password too. Asked for only when its window is open."""
+    if not p:
+        return {"line": "", "type": "socks5", "country": None}
+    user = p.get("username", "")
+    login = f"{user}:{p.get('password', '')}@" if user else ""
+    return {"line": f"{login}{p['server']}:{p['server_port']}", "type": "socks5" if p["type"] == "socks" else "http",
+            "country": country_of(p)}
+
+
+def set_country(port, country):
+    apply(port, with_country(saved(port) or {}, country))
+
+
+def remember(port, seen):
+    with seen_lock:
+        path = DIR / f"{port}.seen"
+        path.write_text(json.dumps(seen)) if seen else path.unlink(missing_ok=True)
+
+
+def last_check(port):
+    try:
+        with seen_lock:
+            return json.loads((DIR / f"{port}.seen").read_text())
+    except (OSError, ValueError):
+        return None
 
 
 def guard(port):
@@ -89,6 +144,19 @@ def guard(port):
     run(["ip", "route", "replace", "blackhole", "default", "metric", "4000", "table", str(port)])
     if not run(["ip", "rule", "show", "pref", str(port)]).strip():
         run(["ip", "rule", "add", "pref", str(port), "from", phone_ip(port), "lookup", str(port)])
+
+
+def wall():
+    """Phones may open connections to the internet, but not to the server or its local network."""
+    new = ["-m", "conntrack", "--ctstate", "NEW", "-j", "DROP"]
+    rules = [["iptables", "-s", "10.77.0.0/24", "-d", net, *new] for net in PRIVATE.split(",")]
+    # Never install a wildcard rule that also changes unrelated Docker networks.
+    for tool, *rule in rules:
+        # Before routing, so it covers both the server itself and everything behind it.
+        try:
+            run([tool, "-w", "-t", "mangle", "-C", "PREROUTING", *rule])
+        except UserError:
+            run([tool, "-w", "-t", "mangle", "-I", "PREROUTING", *rule])
 
 
 def attach(port):
@@ -104,6 +172,7 @@ def attach(port):
 def apply(port, proxy):
     guard(port)
     DIR.mkdir(mode=0o700, exist_ok=True)
+    remember(port, None)
     path = DIR / f"{port}.json"
     temp = path.with_suffix(".tmp")
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -117,6 +186,7 @@ def apply(port, proxy):
 
 def clear(port):
     path = DIR / f"{port}.json"
+    remember(port, None)
     if not path.exists():
         return
     run(["systemctl", "disable", "--now", f"cloudphone-proxy@{port}"])
@@ -126,20 +196,47 @@ def clear(port):
     path.unlink()
 
 
-def exit_ip(port):
-    for url in CHECK_URLS:
-        try:
-            out = run(["curl", "-sS", "--fail", "--max-time", "12", "--interface", f"if!cpt{port}", url], timeout=15)
-        except UserError:
-            continue
-        found = re.search(rb"\d{1,3}(\.\d{1,3}){3}", out)
-        if found:
-            return found[0].decode()
+def look(url, *way, input=None):
+    try:
+        out = run(["curl", "-4", "-sS", "--fail", "--max-time", "12", *way, url], timeout=15, input=input)
+    except UserError:
+        return None
+    ip = re.search(rb"(?:^|ip=|[^=\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])", out, re.M)
+    country = re.search(rb"^loc=([A-Z]{2})\s*$", out, re.M)
+    return ip and {"ip": ip[1].decode(), "country": country and country[1].decode()}
+
+
+def seen_from(*way, input=None):
+    """What the internet sees: IP, its country, and whether the IP changes with every connection."""
+    for url in (TRACE_URL, *CHECK_URLS):
+        seen = look(url, *way, input=input)
+        if seen:
+            again = look(url, *way, input=input)
+            return seen | {"changes": bool(again and again["ip"] != seen["ip"]), "time": int(time.time())}
+    return None
+
+
+def check_direct(p):
+    """Tries a proxy no phone uses. The password goes through stdin: arguments are visible to every process."""
+    quote = lambda x: '"' + x.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    lines = ["proxy = " + quote(f"{'socks5h' if p['type'] == 'socks' else 'http'}://{p['server']}:{p['server_port']}")]
+    if p.get("username"):
+        lines.append("proxy-user = " + quote(f"{p['username']}:{p.get('password', '')}"))
+    return seen_from("-K", "-", input="\n".join(lines).encode())
+
+
+def check(port):
+    seen = seen_from("--interface", f"if!cpt{port}")
+    if seen:
+        remember(port, seen)
+        return seen
+    remember(port, None)
     raise UserError("Прокси не отвечает. Интернет на телефоне заблокирован, пока прокси не заработает")
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "boot":
+        wall()
         for file in DIR.glob("*.json"):
             guard(int(file.stem))
     elif sys.argv[1] == "attach":

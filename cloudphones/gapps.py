@@ -9,15 +9,38 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+import images
 from proxies import UserError, run
 
 HERE = Path(__file__).resolve().parent
+# MindTheGapps is built per CPU: arm64 by the MindTheGapps org, x86_64 by s1204IT's builder.
+# Each entry: Android version -> (release stamp, sha256 of the .zip). x86_64 has only 13 (see images.VERSIONS).
 PACKAGES = {
-    "13": ("20231025_200931", "3ff2edaa75406eb4214402fca6906d4b413ab50afdb1af033d9e396992338d0b"),
-    "14": ("20250203_200051", "6e1c3616862ce5b33e2b96074f86ae846eb1351a26a980e1ed140f8a7e7a4fd6"),
-    "15": ("20260915_032013", "e979601ef70b03d9214ea24ca7a103cb408ab102718fff38ec170a6ca03e263d"),
-    "16": ("20261023_034858", "6929593937cd85541228e4e5db9cbb5455338bf33c75eabf610de632ac155810"),
+    "aarch64": {
+        "13": ("20231025_200931", "3ff2edaa75406eb4214402fca6906d4b413ab50afdb1af033d9e396992338d0b"),
+        "14": ("20250203_200051", "6e1c3616862ce5b33e2b96074f86ae846eb1351a26a980e1ed140f8a7e7a4fd6"),
+        "15": ("20260915_032013", "e979601ef70b03d9214ea24ca7a103cb408ab102718fff38ec170a6ca03e263d"),
+        "16": ("20261023_034858", "6929593937cd85541228e4e5db9cbb5455338bf33c75eabf610de632ac155810"),
+    },
+    "x86_64": {
+        "13": ("20240226", "9fcb1531cb72df521bd49af5443f7a1b269ebb9c06d8f7dfa37b975da9ec0af1"),
+    },
 }
+
+
+def _table():
+    return PACKAGES.get(platform.machine(), {})
+
+
+def versions():
+    """Android versions for which Google services can be built on this server's CPU."""
+    return tuple(_table())
+
+
+def stamp(android):
+    return _table()[android][0]
+
+
 # The package's own installer drops these on low-memory devices.
 OPTIONAL = {"GoogleTTS", "MarkupGoogle", "MarkupGoogle_v2", "SpeechServicesByGoogle", "talkback",
             "GoogleRestore", "Velvet", "VelvetTitan", "Wellbeing", "SetupWizard"}
@@ -50,24 +73,28 @@ def unpack(archive, target):
 
 
 def image(android):
-    if android not in PACKAGES:
-        raise UserError("Google-сервисы доступны для Android 13, 14, 15 и 16")
-    if platform.machine() != "aarch64":
-        raise UserError("Google-сервисы можно поставить только на сервере с процессором ARM64")
-    stamp, digest = PACKAGES[android]
-    tag = f"cloudphones/google:{android}-{stamp}"
+    table = _table()
+    if android not in table:
+        raise UserError("Google-сервисы доступны для Android: " + (", ".join(table) or "нет (процессор не поддерживается)"))
+    stamp_, digest = table[android]
+    arch = platform.machine()
+    tag = f"cloudphones/google:{android}-{arch}-{stamp_}"
     with build_lock:
         if run(["docker", "images", "-q", tag]).strip():
             return tag
-        name = f"MindTheGapps-{android}.0.0-arm64-{stamp}"
+        if arch == "x86_64":
+            name = f"MindTheGapps-{android}.0.0-x86_64-{stamp_}"
+            url = f"https://github.com/s1204IT/MindTheGappsBuilder/releases/download/{stamp_}/{name}.zip"
+        else:
+            name = f"MindTheGapps-{android}.0.0-arm64-{stamp_}"
+            url = f"https://github.com/MindTheGapps/{android}.0.0-arm64/releases/download/{name}/{name}.zip"
         work = Path(tempfile.mkdtemp(prefix="build-", dir=HERE))
         try:
-            download(f"https://github.com/MindTheGapps/{android}.0.0-arm64/releases/download/{name}/{name}.zip",
-                     digest, work / "gapps.zip")
+            download(url, digest, work / "gapps.zip")
             context = work / "context"
             unpack(work / "gapps.zip", context)
             (context / "Dockerfile").write_text(
-                f"FROM redroid/redroid:{android}.0.0_64only-latest\nCOPY system /system\n", encoding="ascii")
+                f"FROM {images.base(android)}\nCOPY system /system\n", encoding="ascii")
             run(["docker", "build", "-t", tag, str(context)], timeout=1800)
         finally:
             shutil.rmtree(work)

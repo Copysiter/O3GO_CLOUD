@@ -1,3 +1,12 @@
+import {
+  Archive,
+  Settings,
+  ListChecks,
+  LayoutTemplate,
+  PackagePlus,
+  RotateCw,
+  SquareCheck,
+} from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Expand,
@@ -32,7 +41,8 @@ import {
 } from './ui/dropdown'
 import { IconButton, Segment } from './controls'
 import { Button } from './ui/button'
-import { api, stateName } from './api'
+import { status as checkStatus } from './resources'
+import { api, command, stateName } from './api'
 import { Preview } from './screen'
 
 function graph(values, color) {
@@ -171,6 +181,7 @@ export function Summary() {
 }
 
 function Operations({ p, actions: a }) {
+  if (a.busy.has(p.name)) return <LoaderCircle className="animate-spin" />
   const running = p.state === 'running'
   const item = (Icon, label, handler, red = false) => (
     <DropdownMenuItem onSelect={handler} className={red ? 'text-destructive focus:text-destructive' : ''}>
@@ -183,44 +194,102 @@ function Operations({ p, actions: a }) {
       <DropdownMenuTrigger className="square !size-7" aria-label={'Действия · ' + p.name} title="Действия">
         <Ellipsis />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" sideOffset={4} className="phone-menu w-[190px]" collisionPadding={10}>
-        {running && item(Expand, 'Поток', () => a.open(p, 'fast'))}
+      <DropdownMenuContent align="end" sideOffset={4} className="phone-menu w-[232px]" collisionPadding={10}>
+        {running && a.can('control') && item(Expand, 'Поток', () => a.open(p, 'fast'))}
         {running && item(Image, 'Снимок', () => a.open(p, 'still'))}
-        {item(running ? PowerOff : Power, running ? 'Выключить' : 'Включить', () => a.power([p], !running))}
+        {a.can('control') &&
+          item(running || p.wanted ? PowerOff : Power, running || p.wanted ? 'Выключить' : 'Включить', () =>
+            a.power([p], !(running || p.wanted))
+          )}
+        {running &&
+          a.can('control') &&
+          item(RotateCw, 'Перезапустить', async () => {
+            try {
+              await command(p.name, 'restart')
+              a.refresh()
+            } catch (e) {
+              a.notify(e.message, true)
+            }
+          })}
+        {a.can('settings') && item(Settings, 'Настройки телефона', () => a.form('meta', p))}
+        {a.can('settings') && item(LayoutTemplate, 'В шаблон', () => a.form('template', p))}
+        {running && a.can('apps') && item(PackagePlus, 'Установить', () => a.form('install', p))}
+        {a.can('archive') && item(Archive, 'В архив', () => a.form('archive', p))}
         <DropdownMenuSeparator />
-        {item(Globe2, 'Прокси', () => a.form('proxy', p))}
+        {a.can('proxy') && item(Globe2, 'Прокси', () => a.form('proxy', p))}
         {p.google && item(KeyRound, 'Код Google', () => a.form('code', p))}
         <DropdownMenuSeparator />
-        {item(RefreshCcw, 'Сбросить', () => a.form('reset', p))}
-        {item(Trash2, 'Удалить', () => a.form('delete', p), true)}
+        {a.can('delete') && item(RefreshCcw, 'Сбросить', () => a.form('reset', p))}
+        {a.can('delete') && item(Trash2, 'Удалить', () => a.form('delete', p), true)}
       </DropdownMenuContent>
     </DropdownMenu>
   )
 }
 function ProxyButton({ p, actions }) {
+  if (!actions.can('proxy') || actions.busy.has(p.name))
+    return <span className="truncate">{p.proxy || 'Без прокси'}</span>
   return (
     <button
       className="row !gap-1.5 hover:text-blue truncate"
       onClick={() => actions.form('proxy', p)}
       aria-label={'Прокси · ' + p.name}
-      title={p.proxy || 'Настроить прокси'}
+      title={p.proxy ? p.proxy + ' · ' + checkStatus(p.seen) : 'Настроить прокси'}
     >
       {p.proxy ? <Shield className="!size-3.5 text-good" /> : <Globe2 className="!size-3.5" />}
       <span className="truncate">{p.proxy || 'Без прокси'}</span>
     </button>
   )
 }
+function stateText(p) {
+  return p.archiving
+    ? 'Архивация'
+    : p.lease
+      ? 'Аренда · ' + p.lease.key
+      : p.checking
+        ? 'Проверка'
+        : p.wanted && p.state !== 'running'
+          ? 'В очереди'
+          : p.state === 'running' && p.ready === false
+            ? 'Загрузка Android'
+            : stateName[p.state] || p.state
+}
 function Card({ p, actions: a, paused }) {
   const active = p.state === 'running',
     working = a.busy.has(p.name)
-  const select = () => (active ? a.open(p) : a.power([p], true))
+  const selected = a.names.includes(p.name)
+  const select = () => {
+    if (working) return
+    if (a.selecting) a.toggle(p.name)
+    else if (active) a.open(p)
+    else if (!p.wanted && a.can('control')) a.power([p], true)
+  }
+  const detail =
+    p.problem ||
+    (working || (p.wanted && !active) || (p.ready === false && active)
+      ? stateText(p)
+      : [
+          p.group,
+          p.tags?.join(', '),
+          p.load && p.load.cpu + '% · ' + p.load.memory,
+          p.conditions_text?.join(', '),
+        ]
+          .filter(Boolean)
+          .join(' · '))
   return (
-    <article className="panel phone-card" data-phone={p.name}>
+    <article className="panel phone-card" data-phone={p.name} data-selected={selected}>
       <div className="row device-top h-[2.8125rem] justify-between pl-1">
+        {a.selecting && (
+          <Checkbox
+            aria-label={'Выбрать ' + p.name}
+            disabled={working}
+            checked={selected}
+            onCheckedChange={() => a.toggle(p.name)}
+          />
+        )}
         <button
           className="row max-w-full text-sm font-medium"
           disabled={working}
-          title={p.name}
+          title={[p.name, p.note, p.screen?.title, p.seen?.ip].filter(Boolean).join(' · ')}
           onClick={select}
         >
           <span className={'dot ' + (active ? 'online' : '')} />
@@ -231,28 +300,33 @@ function Card({ p, actions: a, paused }) {
       {active ? (
         <Preview p={p} paused={paused} onOpen={select} />
       ) : (
-        <button className="preview off gap-3" disabled={working} onClick={select}>
+        <button
+          className="preview off gap-3"
+          disabled={working || (!a.selecting && (p.wanted || !a.can('control')))}
+          onClick={select}
+        >
           <span className="grid size-11 place-items-center rounded-full bg-accent text-foreground">
             <Power className="!size-5" />
           </span>
-          {working ? 'Запуск…' : 'Включить'}
+          {working || p.wanted || !a.can('control') ? stateText(p) : 'Включить'}
         </button>
       )}
       <div className="row device-bottom h-[2.625rem] justify-between px-0.5 text-xs text-sub max-[500px]:text-[11px]">
         <span className="shrink-0">Android {p.android}</span>
         <ProxyButton p={p} actions={a} />
       </div>
+      {detail && (
+        <div title={detail} className={'phone-summary' + (p.problem ? ' issue' : '')}>
+          {detail}
+        </div>
+      )}
     </article>
   )
 }
 function PhoneList({ list, actions: a }) {
-  const [names, setNames] = useState([])
+  const { names, setNames } = a
   const chosen = list.filter((p) => names.includes(p.name))
   const all = chosen.length === list.length
-  const run = (on) => {
-    a.power(chosen, on)
-    setNames([])
-  }
   return (
     <>
       <div className="table-wrap">
@@ -279,13 +353,16 @@ function PhoneList({ list, actions: a }) {
             {list.map((p) => {
               const active = p.state === 'running',
                 selected = names.includes(p.name)
-              const open = () => (active ? a.open(p) : a.power([p], true))
+              const open = () =>
+                !a.busy.has(p.name) &&
+                (active ? a.open(p) : !p.wanted && a.can('control') && a.power([p], true))
               return (
                 <tr key={p.name} data-phone={p.name} data-selected={selected}>
                   <td className="!pr-0">
                     <Checkbox
                       aria-label={'Выбрать ' + p.name}
                       checked={selected}
+                      disabled={a.busy.has(p.name)}
                       onCheckedChange={(v) =>
                         setNames(v ? [...names, p.name] : names.filter((n) => n !== p.name))
                       }
@@ -298,11 +375,20 @@ function PhoneList({ list, actions: a }) {
                       </span>
                       <span className="max-w-[24vw] truncate">{p.name}</span>
                     </button>
+                    <small
+                      className="block truncate max-w-[24vw] text-muted-foreground"
+                      title={p.problem || p.note}
+                    >
+                      {p.problem ||
+                        [p.group, p.tags?.join(', '), p.load && p.load.cpu + '% · ' + p.load.memory]
+                          .filter(Boolean)
+                          .join(' · ')}
+                    </small>
                   </td>
                   <td>
                     <span className={'tag ' + (active ? 'online' : '')}>
                       <span className={'dot ' + (active ? 'online' : '')} />
-                      {stateName[p.state] || p.state}
+                      {stateText(p)}
                     </span>
                   </td>
                   <td className="max-[620px]:hidden">Android {p.android}</td>
@@ -316,9 +402,9 @@ function PhoneList({ list, actions: a }) {
                       <Button
                         className="min-h-8 text-xs max-[540px]:hidden"
                         onClick={open}
-                        disabled={a.busy.has(p.name)}
+                        disabled={a.busy.has(p.name) || (!active && (p.wanted || !a.can('control')))}
                       >
-                        {active ? 'Открыть' : 'Включить'}
+                        {active ? 'Открыть' : p.wanted || !a.can('control') ? stateText(p) : 'Включить'}
                       </Button>
                       <Operations p={p} actions={a} />
                     </div>
@@ -329,18 +415,6 @@ function PhoneList({ list, actions: a }) {
           </tbody>
         </table>
       </div>
-      {!!chosen.length && (
-        <div className="bulk sticky bottom-4 mx-auto mt-4 flex w-fit max-w-full items-center gap-2 rounded-xl border bg-popover p-1.5 pl-3 shadow-md">
-          <span className="mr-1 text-xs">Выбрано {chosen.length}</span>
-          <Button variant="ghost" className="max-sm:!px-1" onClick={() => run(true)}>
-            Включить
-          </Button>
-          <Button variant="ghost" className="max-sm:!px-1" onClick={() => run(false)}>
-            Выключить
-          </Button>
-          <IconButton label="Снять выделение" icon={X} onClick={() => setNames([])} />
-        </div>
-      )}
     </>
   )
 }
@@ -357,16 +431,36 @@ export function Devices({
   setQuery,
   paused,
 }) {
+  const [names, setNames] = useState([])
+  const [selecting, setSelecting] = useState(false)
+  const canSelect = ['control', 'apps', 'settings', 'proxy', 'archive', 'delete'].some(actions.can)
+  const toggle = (n) => setNames((v) => (v.includes(n) ? v.filter((x) => x !== n) : [...v, n]))
+  actions = { ...actions, names, setNames, selecting: selecting || names.length > 0, toggle }
   const online = phones.filter((p) => p.state === 'running').length
   const list = phones.filter(
     (p) =>
       (status === 'all' || (status === 'on') === (p.state === 'running')) &&
       (filters.version === 'all' || p.android === filters.version) &&
       (filters.route === 'all' || !!p.proxy === (filters.route === 'proxy')) &&
-      [p.name, 'Android ' + p.android, p.proxy || 'Без прокси'].some((v) =>
-        v.toLowerCase().includes(query.trim().toLowerCase())
-      )
+      [
+        p.name,
+        'Android ' + p.android,
+        p.proxy || 'Без прокси',
+        p.note,
+        p.group,
+        p.screen?.title,
+        p.seen?.ip,
+        ...(p.tags || []),
+      ]
+        .filter(Boolean)
+        .some((v) => v.toLowerCase().includes(query.trim().toLowerCase()))
   )
+  const available = list.filter((p) => !actions.busy.has(p.name))
+  const chosen = available.filter((p) => names.includes(p.name))
+  const clear = () => {
+    setNames([])
+    setSelecting(false)
+  }
   if (filters.sort === 'android') list.sort((a, b) => +b.android - +a.android)
   if (filters.sort === 'state')
     list.sort((a, b) => Number(b.state === 'running') - Number(a.state === 'running'))
@@ -411,6 +505,14 @@ export function Devices({
             className={'size-9 border border-input ' + (active ? 'bg-accent text-blue' : '')}
             onClick={() => actions.form('filters')}
           />
+          {canSelect && layout === 'grid' && (
+            <IconButton
+              label={actions.selecting ? 'Снять выделение' : 'Выбрать'}
+              icon={ListChecks}
+              className={'size-9 border border-input ' + (actions.selecting ? 'bg-accent text-blue' : '')}
+              onClick={() => (actions.selecting ? clear() : setSelecting(true))}
+            />
+          )}
           <Segment
             className="ml-1"
             items={[
@@ -440,6 +542,44 @@ export function Devices({
           {list.map((p) => (
             <Card key={p.name} p={p} actions={actions} paused={paused} />
           ))}
+        </div>
+      )}
+      {canSelect && (chosen.length > 0 || selecting) && (
+        <div className="bulk sticky bottom-4 mx-auto mt-4 flex w-fit max-w-full items-center gap-2 rounded-xl border bg-popover p-1.5 pl-3 shadow-md">
+          <span className="text-xs">Выбрано {chosen.length}</span>
+          <IconButton
+            icon={SquareCheck}
+            label="Выбрать все показанные"
+            onClick={() => setNames(available.map((p) => p.name))}
+          />
+          {actions.can('control') && (
+            <>
+              <Button
+                variant="ghost"
+                disabled={!chosen.length}
+                onClick={() => {
+                  actions.power(chosen, true)
+                  clear()
+                }}
+              >
+                Включить
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={!chosen.length}
+                onClick={() => {
+                  actions.power(chosen, false)
+                  clear()
+                }}
+              >
+                Выключить
+              </Button>
+            </>
+          )}
+          <Button disabled={!chosen.length} onClick={() => actions.form('batch', chosen)}>
+            Ещё
+          </Button>
+          <IconButton icon={X} label="Отменить выбор" onClick={clear} />
         </div>
       )}
     </>
@@ -485,6 +625,11 @@ export function Proxies({ phones, actions }) {
               </td>
               <td className="max-w-[40vw]">
                 <ProxyButton p={p} actions={actions} />
+                {p.proxy && (
+                  <small className="block text-muted-foreground truncate" title={checkStatus(p.seen)}>
+                    {checkStatus(p.seen)}
+                  </small>
+                )}
               </td>
               <td>
                 <div className="row justify-end">
@@ -497,6 +642,7 @@ export function Proxies({ phones, actions }) {
                     />
                   )}
                   <IconButton
+                    disabled={actions.busy.has(p.name)}
                     label={'Настроить · ' + p.name}
                     icon={SlidersHorizontal}
                     onClick={() => actions.form('proxy', p)}

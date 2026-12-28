@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { Download } from 'lucide-react'
 import {
   ArrowUpRight,
   AudioLines,
@@ -14,7 +15,6 @@ import {
   Keyboard,
   Link,
   LoaderCircle,
-  MonitorOff,
   Package,
   Power,
   RefreshCw,
@@ -39,7 +39,7 @@ import { command, streamModes, streamOrigin, streamURL } from './api'
 // Each visible card has at most one capture in flight. Thumbnails never queue
 // behind all the other phones, and the foreground snapshot needs no free slot.
 let activeThumbs = 0
-function useCapture(name, thumb, enabled = true) {
+function useCapture(name, thumb, enabled = true, wake) {
   const host = useRef(null),
     image = useRef(null)
   const [phase, setPhase] = useState('waiting')
@@ -52,7 +52,9 @@ function useCapture(name, thumb, enabled = true) {
       visible = !thumb,
       request,
       timer,
-      objectUrl
+      objectUrl,
+      burstUntil = performance.now() + 1500,
+      nextAt = 0
     const node = image.current
     const eligible = () => !disposed && visible && !document.hidden
     function schedule(delay) {
@@ -85,7 +87,13 @@ function useCapture(name, thumb, enabled = true) {
         if (prev) URL.revokeObjectURL(prev)
         await node.decode()
         if (eligible()) setPhase('ready')
-        if (!thumb) delay = Math.max(0, 100 - (performance.now() - start))
+        if (!thumb) {
+          // Pull JPEGs at interactive speed only during a short burst. Idle
+          // captures still show changes, but avoid running screencap at 10 Hz.
+          const now = performance.now()
+          nextAt = start + 100
+          delay = Math.max(0, (now < burstUntil ? nextAt : start + 1000) - now)
+        }
       } catch {
         if (eligible()) {
           setPhase('retry')
@@ -104,6 +112,13 @@ function useCapture(name, thumb, enabled = true) {
         request?.abort()
       } else if (!request) schedule(0)
     }
+    if (wake) {
+      wake.current = () => {
+        const now = performance.now()
+        burstUntil = now + 1500
+        if (!request) schedule(Math.max(0, nextAt - now))
+      }
+    }
     const observer = thumb
       ? new IntersectionObserver(([entry]) => {
           visible = entry.isIntersecting
@@ -115,6 +130,7 @@ function useCapture(name, thumb, enabled = true) {
     sync()
     return () => {
       disposed = true
+      if (wake) wake.current = null
       observer?.disconnect()
       clearTimeout(timer)
       request?.abort()
@@ -122,7 +138,7 @@ function useCapture(name, thumb, enabled = true) {
       if (objectUrl) URL.revokeObjectURL(objectUrl)
       node?.removeAttribute('src')
     }
-  }, [name, thumb, enabled])
+  }, [name, thumb, enabled, wake])
   return { host, image, phase }
 }
 export function Preview({ p, paused, onOpen }) {
@@ -144,9 +160,10 @@ export function Preview({ p, paused, onOpen }) {
     </button>
   )
 }
-function Snapshot({ phone, send }) {
-  const { host, image, phase } = useCapture(phone.name, false)
+function Snapshot({ phone, send, wake }) {
+  const { host, image, phase } = useCapture(phone.name, false, true, wake)
   const down = useRef(null)
+  const wheel = useRef({ busy: false, next: 0 })
   function point(e) {
     const img = image.current,
       b = img.getBoundingClientRect()
@@ -159,26 +176,58 @@ function Snapshot({ phone, send }) {
     }
   }
   function press(e) {
-    if (!e.isPrimary || e.button !== 0 || phase !== 'ready') return
+    if (!send || !e.isPrimary || e.button !== 0 || phase !== 'ready') return
     e.currentTarget.setPointerCapture(e.pointerId)
     down.current = { ...point(e), id: e.pointerId, t: performance.now() }
   }
   function release(e) {
     const a = down.current
-    if (!a || e.pointerId !== a.id || phase !== 'ready') return
+    if (!send || !a || e.pointerId !== a.id || phase !== 'ready') return
     down.current = null
     const b = point(e),
       ms = Math.round(Math.max(50, Math.min(3000, performance.now() - a.t)))
     if (Math.hypot(a.x - b.x, a.y - b.y) < 12 && ms < 400) send({ action: 'tap', x: a.x, y: a.y })
     else send({ action: 'swipe', x1: a.x, x2: b.x, y1: a.y, y2: b.y, ms })
   }
+  useEffect(() => {
+    if (!send || phase !== 'ready') return
+    const node = image.current
+    async function scroll(e) {
+      if (e.ctrlKey || (!e.deltaX && !e.deltaY)) return
+      e.preventDefault()
+      // Only the JPEG fallback needs ADB gestures. The video SDK sends
+      // Android scroll events itself. Do not accumulate a backlog of swipes.
+      const state = wheel.current
+      const now = performance.now()
+      if (down.current || state.busy || state.next > now) return
+      const { x, y } = point(e)
+      const w = node.naturalWidth,
+        h = node.naturalHeight
+      const step = Math.round(Math.min(w, h) * 0.3)
+      const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY)
+      const end = (pos, delta, size) => Math.max(0, Math.min(size - 1, pos - Math.sign(delta) * step))
+      const x2 = horizontal ? end(x, e.deltaX, w) : x
+      const y2 = horizontal ? y : end(y, e.deltaY, h)
+      if (x2 === x && y2 === y) return
+      state.next = now + 130
+      state.busy = true
+      try {
+        await send({ action: 'swipe', x1: x, y1: y, x2, y2, ms: 120 })
+      } finally {
+        state.busy = false
+      }
+    }
+    node.addEventListener('wheel', scroll, { passive: false })
+    return () => node.removeEventListener('wheel', scroll)
+  }, [send, phase, image])
   return (
     <div id="viewer" className="device-screen" ref={host}>
       <img
         ref={image}
         alt="Экран телефона"
+        title={send ? 'Нажимайте, перетаскивайте или прокручивайте колесом мыши' : 'Только просмотр'}
         id="screen"
-        className="cursor-crosshair"
+        className={send ? 'cursor-crosshair' : ''}
         draggable="false"
         onPointerDown={press}
         onPointerUp={release}
@@ -194,10 +243,9 @@ function Snapshot({ phone, send }) {
     </div>
   )
 }
-function Video({ phone, mode, audio, onInfo }) {
+function Video({ phone, mode, audio, onInfo, onFail, id }) {
   const ref = useRef(null)
-  const [attempt, setAttempt] = useState(0),
-    [phase, setPhase] = useState('starting')
+  const [phase, setPhase] = useState('starting')
   const src = streamURL(phone, mode, audio)
   useEffect(() => {
     setPhase('starting')
@@ -207,7 +255,7 @@ function Video({ phone, mode, audio, onInfo }) {
     const frame = ref.current
     const fail = () => {
       if (alive) {
-        setPhase('error')
+        onFail(id)
         onInfo('')
       }
     }
@@ -220,7 +268,11 @@ function Video({ phone, mode, audio, onInfo }) {
       )
         return
       clearTimeout(deadline)
-      if (e.data.state === 'connected') {
+      if (e.data.state === 'paused' || e.data.state === 'starting') {
+        setPhase(e.data.state)
+        onInfo('')
+        if (e.data.state === 'starting') deadline = setTimeout(fail, 14000)
+      } else if (e.data.state === 'connected') {
         setPhase('ready')
         onInfo(
           [
@@ -259,7 +311,7 @@ function Video({ phone, mode, audio, onInfo }) {
       window.removeEventListener('message', receive)
       frame.src = 'about:blank'
     }
-  }, [src, attempt, phone.port, phone.name, onInfo])
+  }, [src, id, phone.port, phone.name, onInfo, onFail])
   return (
     <div className="device-screen">
       <iframe
@@ -271,36 +323,46 @@ function Video({ phone, mode, audio, onInfo }) {
       />
       {phase !== 'ready' && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background text-center text-sub px-3 text-xs">
-          {phase === 'starting' ? (
-            <>
-              <LoaderCircle className="animate-spin" />
-              Подключение…
-            </>
-          ) : (
-            <>
-              <MonitorOff className="!size-6" />
-              <p>Нет видеопотока. Проверьте запуск Android и SSH-туннель или выберите «Снимок».</p>
-              <Button onClick={() => setAttempt((a) => a + 1)} icon={RefreshCw}>
-                Повторить
-              </Button>
-            </>
-          )}
+          <LoaderCircle className="animate-spin" />
+          {phase === 'paused' ? 'Поток приостановлен' : 'Подключение…'}
         </div>
       )}
     </div>
   )
 }
-export function Player({ phone, phones, preferences, onSelect, onForm, onClose, onPower, initialMode }) {
-  const [mode, setMode] = useState(initialMode || preferences.mode),
+export function Player({
+  phone,
+  phones,
+  preferences,
+  onSelect,
+  onForm,
+  onClose,
+  onPower,
+  initialMode,
+  tools,
+  canControl = true,
+  canInstall = canControl,
+  canProxy = canControl,
+}) {
+  const [selectedMode, setMode] = useState(initialMode || preferences.mode),
     [audio, setAudio] = useState(preferences.audio)
+  const mode = canControl ? selectedMode : 'still'
+  const [section, setSection] = useState('main'),
+    [failed, setFailed] = useState(''),
+    wake = useRef(null)
   const [info, setInfo] = useState(''),
     [error, setError] = useState(''),
     [nonce, setNonce] = useState(0)
+  const id = [phone.name, phone.port, mode, audio, nonce].join(':')
+  const fallback = mode !== 'still' && failed === id
+  const retry = () => setNonce((n) => n + 1)
+  const showTools = tools && section === 'tools'
   const list = phones.filter((p) => p.state === 'running')
   const step = (i) => {
     const idx = list.findIndex((p) => p.name === phone.name)
     if (list.length > 1) {
       setError('')
+      setFailed('')
       onSelect(list[(idx + i + list.length) % list.length])
     }
   }
@@ -317,6 +379,7 @@ export function Player({ phone, phones, preferences, onSelect, onForm, onClose, 
     setError('')
     try {
       await command(phone.name, action, body)
+      wake.current?.()
     } catch (e) {
       setError(e.message)
     }
@@ -329,11 +392,11 @@ export function Player({ phone, phones, preferences, onSelect, onForm, onClose, 
   const actions = [
     [Keyboard, 'Ввод текста', () => onForm('text', phone)],
     [Link, 'Ссылка', () => onForm('url', phone)],
-    [Package, 'Файл APK', () => onForm('apk', phone)],
+    ...(canInstall ? [[Package, 'Файл APK', () => onForm('apk', phone)]] : []),
     [Grip, 'Приложения', () => send({ action: 'apps' })],
   ]
-  const width = phone.width || 720,
-    height = phone.height || 1520
+  const width = phone.screen?.width || phone.width || 720,
+    height = phone.screen?.height || phone.height || 1520
   const ProxyIcon = phone.proxy ? Shield : Globe2
   const extra = (
     <>
@@ -357,7 +420,7 @@ export function Player({ phone, phones, preferences, onSelect, onForm, onClose, 
                 <AudioLines />
                 Звук
               </DropdownMenuCheckboxItem>
-              <DropdownMenuItem onSelect={() => setNonce((n) => n + 1)}>
+              <DropdownMenuItem onSelect={retry}>
                 <RefreshCw />
                 Переподключить
               </DropdownMenuItem>
@@ -370,20 +433,33 @@ export function Player({ phone, phones, preferences, onSelect, onForm, onClose, 
               <DropdownMenuSeparator />
             </>
           )}
-          {[
-            ['delete', 'Стереть', Delete],
-            ['enter', 'Ввод', CornerDownLeft],
-            ['power', 'Дисплей', Power],
-          ].map(([id, label, Icon]) => (
-            <DropdownMenuItem key={id} onSelect={() => send({ action: 'key', key: id })}>
-              <Icon />
-              {label}
-            </DropdownMenuItem>
-          ))}
-          <DropdownMenuItem className="viewer-proxy-menu" onSelect={() => onForm('proxy', phone)}>
-            <ProxyIcon />
-            Прокси
+          <DropdownMenuItem asChild>
+            <a
+              href={'/api/phones/' + encodeURIComponent(phone.name) + '/screen?format=png'}
+              download={phone.name + '.png'}
+              title="Скачать текущий экран Android в полном разрешении"
+            >
+              <Download />
+              Скачать PNG
+            </a>
           </DropdownMenuItem>
+          {canControl &&
+            [
+              ['delete', 'Стереть', Delete],
+              ['enter', 'Ввод', CornerDownLeft],
+              ['power', 'Дисплей', Power],
+            ].map(([id, label, Icon]) => (
+              <DropdownMenuItem key={id} onSelect={() => send({ action: 'key', key: id })}>
+                <Icon />
+                {label}
+              </DropdownMenuItem>
+            ))}
+          {canProxy && (
+            <DropdownMenuItem className="viewer-proxy-menu" onSelect={() => onForm('proxy', phone)}>
+              <ProxyIcon />
+              Прокси
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     </>
@@ -398,99 +474,145 @@ export function Player({ phone, phones, preferences, onSelect, onForm, onClose, 
     >
       <div className="viewer-body" id="streamDialog">
         <div className="stage">
-          {mode === 'still' ? (
-            <Snapshot key={phone.name} phone={phone} send={send} />
+          {mode === 'still' || fallback ? (
+            <Snapshot key={phone.name} phone={phone} send={canControl ? send : null} wake={wake} />
           ) : (
             <Video
-              key={[phone.name, mode, audio, nonce].join(':')}
+              key={id}
+              id={id}
               phone={phone}
               mode={mode}
               audio={audio}
               onInfo={setInfo}
+              onFail={setFailed}
             />
           )}
         </div>
         <section className="viewer-tools" aria-label="Управление телефоном">
-          <dl className="viewer-meta">
-            <div>
-              <dt>Система</dt>
-              <dd>Android {phone.android}</dd>
-            </div>
-            <div>
-              <dt>Экран</dt>
-              <dd>
-                {width} × {height}
-              </dd>
-            </div>
-            <div>
-              <dt>Прокси</dt>
-              <dd>
-                <button
-                  title={phone.proxy || 'Настроить прокси'}
-                  aria-label={'Прокси · ' + phone.name}
-                  onClick={() => onForm('proxy', phone)}
-                >
-                  <ProxyIcon />
-                  <span className="truncate">{phone.proxy || 'Без прокси'}</span>
-                </button>
-              </dd>
-            </div>
-          </dl>
-          <div className="viewer-divider" />
-          <div className="viewer-keys">
-            {keys.map(([id, label, Icon]) => (
-              <button
-                key={id}
-                className="key"
-                aria-label={label}
-                title={label}
-                onClick={() => send({ action: 'key', key: id })}
-              >
-                <Icon />
-              </button>
-            ))}
-          </div>
-          <div className="viewer-actions">
-            {actions.map(([Icon, label, run]) => (
-              <Button key={label} icon={Icon} onClick={run} aria-label={label} title={label}>
-                <span>{label}</span>
-              </Button>
-            ))}
-          </div>
-          <div className="viewer-divider" />
-          <div className="viewer-quality">
-            <span>Режим экрана</span>
+          {tools && (
             <Segment
-              items={streamModes}
-              value={mode}
-              label="Режим экрана"
-              onChange={(v) => {
-                setMode(v)
-                setError('')
-              }}
+              className="viewer-tabs"
+              items={[
+                ['main', 'Экран'],
+                ['tools', 'Инструменты'],
+              ]}
+              value={section}
+              label="Инструменты телефона"
+              onChange={setSection}
             />
-            <p className="helper" title={mode === 'still' ? 'Снимки по ADB без звука' : info}>
-              {mode === 'still'
-                ? 'Снимки · до 10 кадр/с'
-                : mode === 'fast'
-                  ? 'H.264 · 30 кадр/с'
-                  : info || 'Автовыбор кодека'}
-            </p>
-          </div>
-          {error && (
-            <div className="alert" role="alert">
-              {error}
-            </div>
           )}
-          <Button
-            className="viewer-power"
-            icon={Power}
-            aria-label="Выключить телефон"
-            title="Выключить телефон"
-            onClick={onPower}
-          >
-            <span>Выключить телефон</span>
-          </Button>
+          {showTools ? (
+            <div className="viewer-extra" key={phone.name}>
+              {tools}
+            </div>
+          ) : (
+            <>
+              <dl className="viewer-meta">
+                <div>
+                  <dt>Система</dt>
+                  <dd>Android {phone.android}</dd>
+                </div>
+                <div>
+                  <dt>Экран</dt>
+                  <dd>
+                    {width} × {height}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Прокси</dt>
+                  <dd>
+                    {canProxy ? (
+                      <button
+                        title={phone.proxy || 'Настроить прокси'}
+                        aria-label={'Прокси · ' + phone.name}
+                        onClick={() => onForm('proxy', phone)}
+                      >
+                        <ProxyIcon />
+                        <span className="truncate">{phone.proxy || 'Без прокси'}</span>
+                      </button>
+                    ) : (
+                      <span className="truncate">{phone.proxy || 'Без прокси'}</span>
+                    )}
+                  </dd>
+                </div>
+              </dl>
+              {!canControl ? (
+                <p className="helper">Только просмотр · снимки без звука</p>
+              ) : (
+                <>
+                  <div className="viewer-divider" />
+                  <div className="viewer-keys">
+                    {keys.map(([id, label, Icon]) => (
+                      <button
+                        key={id}
+                        className="key"
+                        aria-label={label}
+                        title={label}
+                        onClick={() => send({ action: 'key', key: id })}
+                      >
+                        <Icon />
+                      </button>
+                    ))}
+                  </div>
+                  <div className="viewer-actions">
+                    {actions.map(([Icon, label, run]) => (
+                      <Button key={label} icon={Icon} onClick={run} aria-label={label} title={label}>
+                        <span>{label}</span>
+                      </Button>
+                    ))}
+                  </div>
+                  <div className="viewer-divider" />
+                  <div className="viewer-quality">
+                    <span>Режим экрана</span>
+                    <Segment
+                      items={streamModes}
+                      value={mode}
+                      label="Режим экрана"
+                      onChange={(v) => {
+                        setMode(v)
+                        setFailed('')
+                        setError('')
+                      }}
+                    />
+                    {fallback ? (
+                      <button
+                        type="button"
+                        className="viewer-fallback"
+                        onClick={retry}
+                        title="Временно включены снимки без звука. Проверьте SSH-туннель и повторите подключение к видео."
+                      >
+                        <RefreshCw /> Снимки · вернуть видео
+                      </button>
+                    ) : (
+                      <p className="helper" title={mode === 'still' ? 'Снимки по ADB без звука' : info}>
+                        {mode === 'still'
+                          ? 'Снимки · до 10 кадр/с'
+                          : mode === 'fast'
+                            ? 'H.264 · 30 кадр/с'
+                            : info || 'Автовыбор кодека'}
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
+              {error && (
+                <div className="alert" role="alert">
+                  {error}
+                </div>
+              )}
+              {onPower && (
+                <Button
+                  className="viewer-power"
+                  icon={Power}
+                  aria-label="Выключить телефон"
+                  title="Выключить телефон"
+                  onClick={onPower}
+                >
+                  <span>Выключить телефон</span>
+                </Button>
+              )}
+            </>
+          )}
         </section>
       </div>
     </Modal>

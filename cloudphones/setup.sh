@@ -27,13 +27,13 @@ fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export DEBIAN_FRONTEND=noninteractive
 if [ "${1:-}" = --existing-docker ]; then
-  apt-get install -y --no-install-recommends --no-remove --no-upgrade adb python3 python3-pil curl iproute2 xz-utils
+  apt-get install -y --no-install-recommends --no-remove --no-upgrade adb python3 python3-pil python3-boto3 zstd acl tar iptables curl iproute2 xz-utils
   if ! modinfo binder_linux >/dev/null 2>&1 && ! grep -qw binder /proc/filesystems; then
     apt-get install -y --no-install-recommends --no-remove "linux-modules-extra-$(uname -r)"
   fi
 else
   apt-get update -q
-  apt-get install -y -q docker.io adb python3 python3-pil curl iproute2 xz-utils
+  apt-get install -y -q docker.io adb python3 python3-pil python3-boto3 zstd acl tar iptables curl iproute2 xz-utils
   apt-get install -y -q "linux-modules-extra-$(uname -r)" || echo "No separate modules package, checking the kernel itself"
 fi
 
@@ -74,7 +74,15 @@ docker network inspect cloudphones >/dev/null 2>&1 ||
   docker network create --subnet 10.77.0.0/24 -o com.docker.network.bridge.enable_icc=false cloudphones
 
 install -d -m 700 "$APP" "$APP"/data
-install -m 644 "$HERE/panel.py" "$HERE/panel_runtime.py" "$HERE/proxies.py" "$HERE/gapps.py" "$HERE/magisk.py" "$HERE/magisk.rc" "$HERE/index.html" "$APP"/
+install -m 644 "$HERE"/*.py "$HERE/magisk.rc" "$HERE/index.html" "$APP"/
+python3 "$APP/accounts.py" bootstrap
+if [ -d "$HERE/../docs" ]; then
+  install -d -m 700 "$APP/knowledge" "$APP/knowledge/diary"
+  install -p -m 600 "$HERE"/../docs/*.md "$APP/knowledge/"
+  if [ -d "$HERE/../docs/diary" ]; then
+    install -p -m 600 "$HERE"/../docs/diary/*.md "$APP/knowledge/diary/"
+  fi
+fi
 install -d -m 700 "$APP"/proxy
 
 SB=1.14.11
@@ -110,6 +118,8 @@ Requires=docker.service cloudphones-guard.service
 
 [Service]
 Environment=HOME=/root
+UMask=0077
+EnvironmentFile=-/etc/cloudphones/storage.env
 ExecStart=/usr/bin/python3 $APP/panel.py
 Restart=on-failure
 KillMode=process

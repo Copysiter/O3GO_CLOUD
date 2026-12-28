@@ -1,0 +1,327 @@
+.workspace {
+  --rail: 218px;
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  min-height: 100dvh;
+}
+.workspace-main {
+  min-width: 0;
+}
+.workspace .shell {
+  width: min(1520px, 100% - clamp(40px, 5vw, 100px));
+}
+.rail {
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  border-right: 1px solid var(--line);
+  background: var(--bar);
+  overflow: auto;
+  padding: 0 12px 18px;
+  gap: 22px;
+}
+.rail-brand {
+  min-height: var(--header-height);
+  padding-inline: 7px;
+  justify-content: space-between;
+}
+.rail-brand .brand {
+  gap: 7px;
+  font-size: 21px !important;
+  letter-spacing: -0.05em;
+}
+.rail-brand .brand .brand-mark {
+  width: 32px;
+}
+.rail nav,
+.rail-bottom {
+  display: grid;
+  gap: 4px;
+}
+.rail nav button,
+.rail-bottom button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 13px;
+  border-radius: 10px;
+  height: 42px;
+  font-size: 0.885rem;
+  font-weight: 470;
+  color: var(--sub);
+}
+.rail nav svg.lucide,
+.rail-bottom svg.lucide {
+  width: 18px;
+  height: 18px;
+}
+.rail nav button:hover,
+.rail-bottom button:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.rail nav button[aria-current] {
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+  color: var(--blue);
+}
+.rail-bottom {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.workspace .bar {
+  background: var(--bar);
+  border-bottom: 1px solid var(--line);
+}
+.bar > .shell {
+  min-height: var(--header-height);
+  flex-wrap: wrap;
+}
+.bar .subnav {
+  gap: 3px;
+}
+.bar .subnav button:not([aria-current]) {
+  color: var(--dim);
+}
+.bar .subnav button[aria-current] {
+  background: var(--soft);
+  color: var(--fg);
+}
+.workspace .mobile-toggle,
+.veil {
+  display: none;
+}
+.fleet-rows {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.fleet-rows .resource {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 16px 18px;
+  min-width: 0;
+}
+.resource-copy {
+  min-width: min(100%, 150px);
+  flex: 1;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 4px;
+}
+.resource-copy strong {
+  font-weight: 550;
+  font-size: 0.95rem;
+}
+.resource-copy p,
+.resource-copy small {
+  color: var(--dim);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+.resource .actions,
+.action-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+.action-strip {
+  margin-bottom: 16px;
+  justify-content: space-between;
+}
+.resource .iconbox {
+  background: var(--soft);
+  color: var(--blue);
+}
+.workspace .controls {
+  flex-wrap: wrap;
+}
+.workspace .device-top {
+  gap: 5px;
+}
+.workspace .device-top button.row {
+  min-width: 0;
+}
+.workspace .phone-card[data-selected='true'] {
+  outline: 1.5px solid var(--blue);
+  outline-offset: -1px;
+}
+.workspace .phone-summary {
+  font-size: 0.72rem;
+  color: var(--dim);
+  margin: -1px 3px 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace .phone-summary.issue {
+  color: var(--danger);
+}
+.workspace .bulk {
+  z-index: 5;
+  flex-wrap: wrap;
+  justify-content: center;
+  box-shadow: 0 4px 18px #0001;
+}
+.upload-zone {
+  border: 1px dashed var(--edge);
+  background: var(--soft);
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 7px;
+  cursor: pointer;
+  min-height: 144px;
+  border-radius: 14px;
+  padding: 20px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  position: relative;
+}
+.upload-zone:hover,
+.upload-zone:focus-within,
+.upload-zone.drag {
+  border-color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 7%, transparent);
+}
+.upload-zone > span {
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  color: var(--blue);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  width: 40px;
+  height: 40px;
+}
+.upload-zone strong {
+  font-size: 0.9rem;
+  font-weight: 550;
+  min-width: 0;
+  max-width: 100%;
+}
+.upload-zone input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+textarea.control.multiline {
+  height: auto;
+  min-height: 86px;
+  padding-block: 9px;
+  resize: vertical;
+  line-height: 1.5;
+}
+.knowledge-body {
+  font: inherit;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+}
+@media (min-width: 1001px) {
+  .workspace.folded {
+    --rail: 70px;
+  }
+  .folded .rail span {
+    display: none;
+  }
+  .folded .rail button {
+    justify-content: center;
+  }
+  .folded .rail-brand {
+    padding: 0;
+    justify-content: center;
+  }
+}
+@media (min-width: 981px) {
+  :root[data-scale='large'] .workspace .fleet {
+    grid-template-columns: repeat(auto-fill, minmax(min(204px, 100%), 1fr));
+  }
+  :root[data-scale='large'] .workspace .controls .search {
+    width: clamp(170px, 14vw, 260px);
+  }
+}
+@media (max-width: 1000px) {
+  .workspace {
+    display: block;
+  }
+  .workspace .mobile-toggle {
+    display: inline-flex;
+  }
+  .rail {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 45;
+    width: 235px;
+    transform: translateX(-100%);
+    visibility: hidden;
+  }
+  .rail-bottom {
+    display: none;
+  }
+  .expanded .rail {
+    transform: none;
+    visibility: visible;
+  }
+  .veil {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 44;
+    background: #0006;
+  }
+}
+@media (max-width: 700px) {
+  .workspace .shell {
+    width: calc(100% - 28px);
+  }
+  .bar > .shell {
+    padding-block: 10px;
+  }
+  .bar .subnav {
+    order: 3;
+    flex: 0 0 100%;
+    width: 100%;
+    overflow: auto;
+  }
+  .bar .subnav:empty {
+    display: none;
+  }
+  .bar .subnav .tab {
+    flex: 1;
+  }
+  .page-title {
+    flex-wrap: wrap;
+  }
+  .fleet-rows .resource {
+    gap: 12px;
+    padding: 13px;
+  }
+  .workspace .page-title .btn {
+    min-height: 36px;
+    font-size: 13px;
+  }
+  .workspace .controls > .row {
+    flex-wrap: wrap;
+  }
+  .workspace .controls .search {
+    min-width: 95px;
+  }
+  .workspace .filters .tab {
+    padding-inline: 7px !important;
+  }
+  .workspace .device-top {
+    font-size: 12px;
+  }
+}

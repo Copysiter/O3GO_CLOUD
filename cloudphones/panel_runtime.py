@@ -94,7 +94,7 @@ event_types = frozenset(("create", "start", "stop", "delete", "reset", "proxy", 
 _journal_lock = threading.Lock()
 
 
-def journal(folder, *, name=None, action=None, level="info", clear=False):
+def journal(folder, *, name=None, action=None, level="info", clear=False, actor=None):
     """Keep only the operation name, never credentials, URLs, text, file names or error contents."""
     path = folder / ".panel-events.json"
     with _journal_lock:
@@ -109,8 +109,8 @@ def journal(folder, *, name=None, action=None, level="info", clear=False):
             record.setdefault("level", "info" if record.get("ok") else "error")
         if clear:
             records = []
-        elif action in event_types and name:
-            records.insert(0, {"at": int(time.time() * 1000), "name": name, "action": action,
+        elif name and (action in event_types or (actor and isinstance(action, str))):
+            records.insert(0, {"at": int(time.time() * 1000), "name": name, "action": action, "actor": actor,
                                "level": level, "ok": level == "info"})
             records = records[:300]
         else:

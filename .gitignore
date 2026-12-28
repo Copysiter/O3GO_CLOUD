@@ -12,3 +12,16 @@
 __pycache__/
 *.py[cod]
 .DS_Store
+/cloudphones/accounts/
+/cloudphones/archive/
+/cloudphones/state/
+/cloudphones/files/
+/cloudphones/library/
+/cloudphones/notes/
+/cloudphones/reports/
+/cloudphones/*.db*
+/cloudphones/*.json
+/cloudphones/*.tmp
+# Local reference material from the original MVP and its internal review.
+/prototypes/mvp/
+/prototypes/comparison.md

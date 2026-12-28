@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 
 import gapps
+import images
 from proxies import UserError, run
 
 HERE = Path(__file__).resolve().parent
@@ -50,8 +51,8 @@ def image(android, google):
     abi = ABIS.get(platform.machine())
     if not abi:
         raise UserError("Magisk не поддерживает процессор этого сервера")
-    base = gapps.image(android) if google else f"redroid/redroid:{android}.0.0_64only-latest"
-    suffix = f"-google-{gapps.PACKAGES[android][0]}" if google else ""
+    base = gapps.image(android) if google else images.base(android)
+    suffix = f"-google-{gapps.stamp(android)}" if google else "-x86" if images.is_x86() else ""
     tag = f"cloudphones/magisk:{android}{suffix}-{RELEASE}"
     with build_lock:
         if run(["docker", "images", "-q", tag]).strip():

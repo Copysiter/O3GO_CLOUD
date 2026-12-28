@@ -5,10 +5,23 @@ import panel, proxies, gapps, magisk, sqlite3; roots = {}
 images, goog, real_image = set(), {}, gapps.image
 gapps.platform.machine = lambda: 'aarch64'
 gapps.download = lambda u, d, t: pathlib.Path(t).write_bytes(APK if 'agisk' in u else ZIP)
-proxies.DIR = pathlib.Path(tempfile.mkdtemp())
+from auth_support import provision
+sandbox = tempfile.TemporaryDirectory()
+scratch = pathlib.Path(sandbox.name)
+cookie = provision(panel.accounts, scratch)
+panel.device.STATE = scratch / "state"
+panel.api.FILE = scratch / "api.db"
+panel.archives.store.path = scratch / "archives"
+panel.library.DIR = scratch / "library"
+panel.templates.FILE = scratch / "templates.json"
+panel.pool.FILE = scratch / "pool.json"
+panel.checks.DIR = scratch / "reports"
+proxies.DIR = scratch / "proxy"
+proxies.DIR.mkdir()
 rules, dead = set(), set()
 
-panel.DATA = pathlib.Path(tempfile.mkdtemp())
+panel.DATA = panel.device.DATA = scratch / "data"
+panel.DATA.mkdir()
 box, calls, vers = {}, [], {}
 
 def png(w=720, h=1520):
@@ -17,16 +30,18 @@ def png(w=720, h=1520):
     return b"\x89PNG\r\n\x1a\n" + c(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + c(b"IDAT", zlib.compress(raw)) + c(b"IEND", b"")
 PNG = png()
 
-def fake(a, timeout=60):
+def fake(a, timeout=60, input=None):
     calls.append(a)
     if a[:2] == ["docker", "ps"]:
         return "".join(f"{n}\t{s}\t{p}\t{vers[n]}\t{goog[n]}\t{roots[n]}\n" for n, (s, p) in box.items()).encode()
-    if a[:2] == ["docker", "run"]:
+    if a[:2] == ["docker", "create"]:
         port = next(x for x in a if x.startswith("cloudphone.port=")).split("=")[1]
         goog[a[a.index("--name") + 1]] = next(x for x in a if x.startswith("cloudphone.google=")).split("=")[1]
         roots[a[a.index("--name") + 1]] = next(x for x in a if x.startswith("cloudphone.root=")).split("=")[1]
         vers[a[a.index("--name") + 1]] = next(x for x in a if x.startswith("cloudphone.android=")).split("=")[1]
-        box[a[a.index("--name") + 1]] = ("running", port)
+        box[a[a.index("--name") + 1]] = ("created", port)
+    elif a[:2] == ["docker", "exec"]:
+        return b"1" if a[-1] == "sys.boot_completed" else b""
     elif a[:2] == ["docker", "rm"]: del box[a[-1]]
     elif a[:2] == ["docker", "images"]: return b"id" if a[-1] in images else b""
     elif a[:2] == ["docker", "build"]:
@@ -40,14 +55,14 @@ def fake(a, timeout=60):
     elif a[0] == "docker": box[a[2]] = ("running" if a[1] == "start" else "exited", box[a[2]][1])
     elif "screencap" in a: return PNG
     return b""
-panel.run = proxies.run = gapps.run = magisk.run = fake
+panel.run = panel.device.run = panel.conditions.run = proxies.run = gapps.run = magisk.run = fake
 import io, zipfile
 built = []; bio = io.BytesIO()
 with zipfile.ZipFile(bio, "w") as z:
     for n in ("META-INF/x", "toybox", "system/addon.d/a", "system/product/priv-app/GmsCore/GmsCore.apk", "system/system_ext/priv-app/SetupWizard/S.apk"): z.writestr(n, "x")
 ZIP = bio.getvalue(); bio = io.BytesIO()
 with zipfile.ZipFile(bio, "w") as z:
-    for n in ("lib/arm64-v8a/libmagisk.so", "lib/arm64-v8a/libinit-ld.so", "lib/x86_64/libmagisk.so", "assets/util_functions.sh", "assets/dexopt/x.sh", "assets/main.jar"): z.writestr(n, "x")
+    for n in ("AndroidManifest.xml", "lib/arm64-v8a/libmagisk.so", "lib/arm64-v8a/libinit-ld.so", "lib/x86_64/libmagisk.so", "assets/util_functions.sh", "assets/dexopt/x.sh", "assets/main.jar"): z.writestr(n, "x")
 APK = bio.getvalue()
 srv = panel.ThreadingHTTPServer(("127.0.0.1", 0), panel.Handler)
 panel.PORT = srv.server_port
@@ -55,22 +70,28 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 def req(m, p, body=None, **h):
     c = http.client.HTTPConnection("127.0.0.1", panel.PORT, timeout=10)
-    head = {"X-Panel": "1"}; head.update({k.replace("_", "-"): v for k, v in h.items()})
+    head = {"X-Panel": "1", "Cookie": cookie}; head.update({k.replace("_", "-"): v for k, v in h.items()})
     c.request(m, p, body if isinstance(body, (bytes, type(None))) else json.dumps(body), head)
     r = c.getresponse(); return r.status, r.read()
 
 def ok(label, cond):
     print("PASS" if cond else "FAIL", label); assert cond, label
 P = "/api/phones"
+ok("anonymous denied", req("GET", P, Cookie="")[0] == 401)
 ok("index", req("GET", "/")[0] == 200)
 ok("foreign Host blocked", req("GET", P, Host="evil.test")[0] == 403)
 ok("POST without header blocked", req("POST", P, {"name": "x"}, X_Panel="0")[0] == 403 and not box)
 for bad in ("../x", "A", "", "-a", "a;b", "a" * 25): ok(f"bad name {bad!r}", req("POST", P, {"name": bad})[0] == 400)
 ok("create", req("POST", P, {"name": "test-1"})[0] == 200 and req("POST", P, {"name": "test-2"})[0] == 200)
+ok("queued before boot", all(state == "created" for state, port in box.values()))
+ok("serial boot", panel.start_next() and box["cp-test-1"][0] == "running" and box["cp-test-2"][0] == "created")
+ok("second boot and empty queue", panel.start_next() and not panel.start_next())
+ok("stream access", json.loads(req("GET", "/api/stream-access?port=5601")[1])["name"] == "test-1")
+ok("stream access requires sign-in", req("GET", "/api/stream-access?port=5601", Cookie="")[0] == 401)
 ok("duplicate refused", req("POST", P, {"name": "test-1"})[0] == 400)
 ok("ports differ", {p for _, p in box.values()} == {"5601", "5602"})
-ok("ADB only on loopback", all(c[c.index("-p") + 1].startswith("127.0.0.1:") for c in calls if c[:2] == ["docker", "run"]))
-ok("30 Hz display", all("androidboot.redroid_fps=30" in c for c in calls if c[:2] == ["docker", "run"]))
+ok("ADB only on loopback", all(c[c.index("-p") + 1].startswith("127.0.0.1:") for c in calls if c[:2] == ["docker", "create"]))
+ok("30 Hz display", all("androidboot.redroid_fps=30" in c for c in calls if c[:2] == ["docker", "create"]))
 ok("host metrics", json.loads(req("GET", "/api/metrics")[1])["diskTotal"] > 0)
 ok("fallback from invalid raw capture", req("GET", P + "/test-1/screen?format=thumb")[1] == PNG)
 if panel.runtime.Image:
@@ -81,14 +102,15 @@ if panel.runtime.Image:
             ok(f"JPEG {pad} {size}", frame.size == size and frame.format == "JPEG")
 ok("connect", req("POST", P + "/test-1", {"action": "connect"})[0] == 200 and calls[-1][-1] == "get-state")
 ok("all apps", req("POST", P + "/test-1", {"action": "apps"})[0] == 200 and calls[-1][-5:] == ["shell", "am", "start", "-a", "android.intent.action.ALL_APPS"])
-ok("Android display", all((d["width"], d["height"]) == (720,1520) for d in json.loads(req("GET", P)[1])))
+ok("Android display", all((d["screen"]["width"], d["screen"]["height"]) == (720,1520) for d in json.loads(req("GET", P)[1])))
 ok("screen", req("GET", P + "/test-1/screen")[1] == PNG)
 ok("tap", req("POST", P + "/test-1", {"action": "tap", "x": 5, "y": 6})[0] == 200 and calls[-1][-3:] == ["tap", "5", "6"])
 ok("tap injection", req("POST", P + "/test-1", {"action": "tap", "x": "1;reboot", "y": 6})[0] == 400)
 req("POST", P + "/test-1", {"action": "text", "text": "a b;reboot"}); ok("text quoted", calls[-1][-1] == "'a%sb;reboot'")
 req("POST", P + "/test-1", {"action": "url", "url": "https://a.b/?x=1&y=$(id)"}); ok("url quoted", calls[-1][-1] == "'https://a.b/?x=1&y=$(id)'")
 ok("bad url", req("POST", P + "/test-1", {"action": "url", "url": "file:///x"})[0] == 400)
-ok("apk", req("POST", P + "/test-1/apk", b"PK123")[0] == 200 and "install" in calls[-1] and not pathlib.Path(calls[-1][-1]).exists())
+ok("invalid apk", req("POST", P + "/test-1/apk", b"PK123")[0] == 400)
+ok("apk", req("POST", P + "/test-1/apk", APK)[0] == 200 and "install" in calls[-1] and not pathlib.Path(calls[-1][-1]).exists())
 ok("bad json", req("POST", P, b"[1")[0] == 400 and req("POST", P, b"[]")[0] == 400)
 ok("unknown phone", req("POST", P + "/nope", {"action": "delete"})[0] == 400)
 f = panel.DATA / "test-1" / "f"; f.write_text("x")
@@ -103,8 +125,8 @@ ok("no secrets in commands", not any("secret" in str(x) for c in calls for x in 
 ok("other phone untouched", state("test-2")["proxy"] is None)
 req("POST", T1, {"action": "reset"}); ok("reset keeps proxy and port", state("test-1")["proxy"] and state("test-1")["port"] == 5601)
 calls.clear(); req("POST", P, {"name": "px", "type": "http", "proxy": "u:p@h.example:80"})
-kinds = [c[:2] for c in calls]; ok("traffic blocked before phone starts", kinds.index(["ip", "rule"]) < kinds.index(["docker", "run"]))
-ok("fixed phone IP", "10.77.0.12" in next(c for c in calls if c[:2] == ["docker", "run"]))
+kinds = [c[:2] for c in calls]; ok("traffic blocked before phone starts", kinds.index(["ip", "rule"]) < kinds.index(["docker", "create"]))
+ok("fixed phone IP", "10.77.0.12" in next(c for c in calls if c[:2] == ["docker", "create"]))
 dead.add(1); n_, w_ = req("POST", P, {"name": "px2", "type": "http", "proxy": "h:80"}); ok("dead proxy: created with warning and block", n_ == 200 and "warning" in json.loads(w_) and "5604" in rules)
 ok("dead proxy: check reports error", req("POST", P + "/px2", {"action": "check"})[0] == 400); dead.clear()
 for bad in ("host", "h:0", "h:99999", "h:x", "ftp://h:1", "a b:80", "-x:80", "http://h:99999", "h:\u00b2"): ok(f"bad proxy {bad!r}", req("POST", T1, {"action": "proxy", "type": "socks5", "proxy": bad})[0] == 400)
@@ -113,7 +135,7 @@ req("POST", T1, {"action": "proxy", "proxy": ""}); ok("remove proxy", state("tes
 for n in ("px", "px2"): req("POST", P + "/" + n, {"action": "delete"})
 ok("delete cleans proxy", not rules and not list(proxies.DIR.iterdir()))
 calls.clear(); g_ = req("POST", P, {"name": "g1", "android": "14", "google": True})[0]
-ok("google image built and used", g_ == 200 and any("cloudphones/google:14-20250203_200051" in c for c in calls if c[:2] == ["docker", "run"]) and state("g1")["google"])
+ok("google image built and used", g_ == 200 and any("cloudphones/google:14-aarch64-20250203_200051" in c for c in calls if c[:2] == ["docker", "create"]) and state("g1")["google"])
 ok("only needed files in image", built[0][1] == ["Dockerfile", "system/product/priv-app/GmsCore/GmsCore.apk"] and built[0][0].startswith("FROM redroid/redroid:14.0.0_64only-latest"))
 ok("build folder removed", not list(gapps.HERE.glob("build-*")))
 req("POST", P, {"name": "g2", "android": "14", "google": True}); ok("image built once", len(built) == 1)
@@ -127,13 +149,13 @@ ok("no code without google", req("POST", P + "/test-1", {"action": "code"})[0] =
 req("POST", P + "/g1", {"action": "reset"}); ok("reset keeps google", state("g1")["google"] and state("g1")["android"] == "14")
 for n in ("g1", "g2"): req("POST", P + "/" + n, {"action": "delete"})
 built.clear(); calls.clear()
-runs = lambda: [c for c in calls if c[:2] == ["docker", "run"]]
+runs = lambda: [c for c in calls if c[:2] == ["docker", "create"]]
 ok("root image built and used", req("POST", P, {"name": "r1", "android": "13", "root": True})[0] == 200 and "cloudphones/magisk:13-31.1" in runs()[-1] and state("r1")["root"] and not state("r1")["google"])
 M = "system/etc/init/magisk/"
 ok("root image files", built[0][1] == sorted(["Dockerfile", "system/etc/init/bootanim.rc", "system/etc/init/bootanim.rc.gz", M + "init-ld", M + "magisk", M + "magisk.apk", M + "util_functions.sh"]) and built[0][0] == "FROM redroid/redroid:13.0.0_64only-latest\nCOPY sbin /sbin\nCOPY system /system\n")
 ok("no wizard flag without google", "ro.setupwizard.mode=DISABLED" not in runs()[-1])
 req("POST", P, {"name": "r2", "android": "14", "root": True, "google": True})
-ok("root on top of google", "cloudphones/magisk:14-google-20250203_200051-31.1" in runs()[-1] and built[-1][0].startswith("FROM cloudphones/google:14-20250203_200051\n") and "ro.setupwizard.mode=DISABLED" in runs()[-1])
+ok("root on top of google", "cloudphones/magisk:14-google-20250203_200051-31.1" in runs()[-1] and built[-1][0].startswith("FROM cloudphones/google:14-aarch64-20250203_200051\n") and "ro.setupwizard.mode=DISABLED" in runs()[-1])
 n_ = len(built); req("POST", P + "/r2", {"action": "reset"}); ok("reset keeps root, no rebuild", state("r2")["root"] and state("r2")["google"] and len(built) == n_ and "cloudphones/magisk:14-google-20250203_200051-31.1" in runs()[-1])
 for v, g in (("15", False), ("16", True), ("12", True)): ok(f"root refused on {v} google={g}", req("POST", P, {"name": "r3", "android": v, "root": True, "google": g})[0] == 400 and "cp-r3" not in box)
 req("POST", P, {"name": "r4", "root": "yes"}); ok("root only by explicit true", not state("r4")["root"])
@@ -148,7 +170,7 @@ for v in ("13", "14", "15", "16"): req("POST", P + "/v" + v, {"action": "delete"
 ok("stop", req("POST", P + "/test-2", {"action": "stop"})[0] == 200 and req("GET", P + "/test-2/screen")[0] == 400)
 
 events = req("GET", "/api/events")[1]
-ok("event metadata", {"at", "ok", "name", "action", "level"} == set(json.loads(events)[0]))
+ok("event metadata", {"at", "ok", "name", "action", "level", "actor"} == set(json.loads(events)[0]) and all(e["actor"] == "admin" for e in json.loads(events)))
 ok("journal levels", {e["level"] for e in json.loads(events)} == {"info", "warning", "error"})
 ok("created with failed proxy is a warning", any(e["action"] == "create" and e["name"] == "px2" and e["level"] == "warning" for e in json.loads(events)))
 ok("event privacy", all(s not in events for s in (b"secret", b"reboot", b"a.b/", b"4012345678901234567")))
@@ -168,6 +190,8 @@ with sync_playwright() as pw:
     except Exception: b = pw.chromium.launch(channel="chrome")
     pg = b.new_page(viewport={"width": 1100, "height": 900}); errs = []
     pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("dialog", lambda d: d.accept())
+    pg.context.add_cookies([dict(name="cp_session", value=cookie.split("=", 1)[1],
+                                  domain="127.0.0.1", path="/api", httpOnly=True, sameSite="Strict")])
     pg.goto(f"http://127.0.0.1:{panel.PORT}/")
     pg.set_default_timeout(6000)
     def role(r, name):
@@ -188,6 +212,8 @@ with sync_playwright() as pw:
     def create(name):
         click("Создать")
         card(name).wait_for()
+        while panel.start_next():
+            pass
     new("ui-1")
     create("ui-1")
     click("Прокси · ui-1")

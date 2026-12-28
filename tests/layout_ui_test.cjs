@@ -27,7 +27,14 @@ const assert = require("node:assert/strict");
   });
   page.setDefaultTimeout(10000);
   const btn = (name) => page.getByRole("button", { name, exact: true }).first();
-  const click = async (name) => btn(name).click();
+  const click = async (name) => {
+    if (
+      ["Телефоны", "Прокси", "Журнал"].includes(name) &&
+      page.viewportSize().width <= 1000
+    )
+      await btn("Меню").click();
+    await btn(name).click();
+  };
   const mock = "http://127.0.0.1:18200/";
   try {
     await page.route("**/*", (route) => route.abort());
@@ -80,6 +87,48 @@ const assert = require("node:assert/strict");
     await page.route("**/api/**", (route) => {
       const url = new URL(route.request().url());
       const p = url.pathname;
+      if (p === "/api/me")
+        return route.fulfill({
+          json: {
+            name: "admin",
+            display: "Алексей",
+            role: "admin",
+            role_title: "Администратор",
+            perms: [
+              "view",
+              "control",
+              "apps",
+              "create",
+              "users",
+              "proxy",
+              "settings",
+              "delete",
+              "archive",
+            ],
+          },
+        });
+      if (p === "/api/server")
+        return route.fulfill({
+          json: {
+            versions: ["12", "13", "14", "15", "16"],
+            google: ["13", "14", "15", "16"],
+            root: ["12", "13", "14"],
+          },
+        });
+      if (p === "/api/screens")
+        return route.fulfill({
+          json: [
+            {
+              id: "basic",
+              model: "Обычный",
+              maker: "",
+              width: 720,
+              height: 1520,
+            },
+          ],
+        });
+      if (["/api/pool", "/api/templates"].includes(p))
+        return route.fulfill({ json: [] });
       if (p.endsWith("/screen"))
         return route.fulfill({
           contentType: "image/png",
@@ -168,7 +217,8 @@ const assert = require("node:assert/strict");
         );
         for (const node of nodes) {
           const { x, y, width, height } = node.getBoundingClientRect();
-          if (!width) continue;
+          if (!width || getComputedStyle(node).visibility === "hidden")
+            continue;
           const title =
             node.getAttribute("data-slot") || node.className.slice(0, 30);
           if (node.scrollWidth > node.clientWidth + 1)

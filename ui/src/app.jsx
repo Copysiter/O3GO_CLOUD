@@ -1,20 +1,8 @@
 import { createRoot } from 'react-dom/client'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import {
-  CalendarDays,
-  Globe2,
-  LoaderCircle,
-  Moon,
-  Plus,
-  RefreshCw,
-  Settings,
-  Smartphone,
-  Sun,
-  Trash2,
-  WifiOff,
-} from './icons'
+import { LoaderCircle, Plus, RefreshCw, Smartphone, Trash2, WifiOff } from './icons'
 import { Button } from './ui/button'
-import { IconButton, Segment, Toast } from './controls'
+import { IconButton, Toast } from './controls'
 import { Devices, Empty, Proxies, Summary } from './dashboard'
 import { Events } from './events'
 import Form, { noFilter } from './forms'
@@ -22,69 +10,22 @@ import { Player } from './screen'
 import { api, command, notifyError, remember, pref } from './api'
 import { cn } from './ui/cn'
 
-const pages = {
-  phones: ['Телефоны', Smartphone],
-  proxy: ['Прокси', Globe2],
-  events: ['Журнал', CalendarDays],
-}
-function Header({ page, navigate, settings }) {
-  const [theme, setTheme] = useState(document.documentElement.classList.contains('dark') ? 'dark' : 'light')
-  const change = (v) => {
-    document.documentElement.classList.toggle('dark', v === 'dark')
-    setTheme(v)
-    remember('theme', v)
-  }
-  return (
-    <header className="border-b bg-[var(--bar)]">
-      <div className="shell grid h-[var(--header-height)] grid-cols-[1fr_auto_1fr] items-center gap-2 max-[850px]:grid-cols-[auto_1fr_auto] max-[701px]:h-auto max-[701px]:grid-cols-[1fr_auto] max-[701px]:py-2.5">
-        <button className="row brand !gap-2.5 justify-self-start" onClick={() => navigate('phones')}>
-          <svg className="brand-mark" viewBox="0 0 44 38" fill="none" aria-hidden>
-            <path d="M8.2 7.6A5 5 0 0 1 13 4h7.6l-7.9 29H5.4A3.5 3.5 0 0 1 2 28.6z" fill="#648cec" />
-            <path
-              d="M21.2 7.6A5 5 0 0 1 26 4h12.5a3.5 3.5 0 0 1 3.4 4.4l-5.8 21a5 5 0 0 1-4.8 3.6H14.2z"
-              fill="var(--blue)"
-            />
-            <path d="M24.4 28.3h4.8" stroke="var(--bar)" strokeWidth="2.15" strokeLinecap="round" />
-          </svg>
-          cloudephones
-        </button>
-        <nav
-          aria-label="Основное меню"
-          className="flex items-center justify-center gap-1 max-[701px]:col-span-2 max-[701px]:row-start-2"
-        >
-          {Object.entries(pages).map(([id, [label, Icon]]) => (
-            <button
-              key={id}
-              className="tab max-[701px]:flex-1"
-              aria-current={page === id ? 'page' : undefined}
-              onClick={() => navigate(id)}
-            >
-              <Icon />
-              {label}
-            </button>
-          ))}
-        </nav>
-        <div className="row header-options justify-self-end gap-3">
-          <Segment
-            className="theme"
-            value={theme}
-            items={[
-              ['light', 'Светлая тема', Sun],
-              ['dark', 'Тёмная тема', Moon],
-            ]}
-            onChange={change}
-            label="Тема"
-          />
-          <div className="h-5 w-px bg-input max-sm:hidden" />
-          <IconButton icon={Settings} label="Настройки" className="-mr-1.5" onClick={settings} />
-        </div>
-      </div>
-    </header>
-  )
-}
-function App() {
-  const [page, setPage] = useState('phones'),
-    [phones, setPhones] = useState(null),
+import { Frame, allowed, pages } from './navigation'
+import { AuthGate, Accounts } from './auth'
+import { Archives } from './archives'
+import { Tools } from './tools'
+import { Checks } from './checks'
+import { Resources } from './resources'
+import { Operations } from './operations'
+
+function App({ me }) {
+  const can = (right) => me.perms.includes(right)
+  const admin = me.role === 'admin'
+  const first = Object.keys(pages).find((id) => allowed(me, id))
+  const [active, setPage] = useState(first)
+  const page = allowed(me, active) ? active : first
+  const account = ['users', 'roles', 'rights', 'profile'].includes(page)
+  const [phones, setPhones] = useState(null),
     [events, setEvents] = useState([])
   const [filters, setFilters] = useState(noFilter),
     [status, setStatus] = useState('all'),
@@ -109,7 +50,9 @@ function App() {
   const [busy, setBusy] = useState(new Set()),
     locked = useRef(new Set()),
     rev = useRef(0)
-  const current = phones?.find((p) => p.name === player?.name && p.state === 'running')
+  const current = phones?.find(
+    (p) => p.name === player?.name && p.state === 'running' && !p.archiving && !p.lease && !p.checking
+  )
   const reset = useCallback(() => {
     setQuery('')
     setStatus('all')
@@ -127,7 +70,10 @@ function App() {
       if (created === true) reset()
       const seq = ++rev.current
       try {
-        const [list, records] = await Promise.all([api('phones'), page === 'events' ? api('events') : null])
+        const [list, records] = await Promise.all([
+          me.perms.includes('view') ? api('phones') : [],
+          page === 'events' ? api('events') : null,
+        ])
         if (seq !== rev.current) return
         setError('')
         setPhones(list)
@@ -137,7 +83,7 @@ function App() {
         if (seq === rev.current) setError(notifyError(e))
       }
     },
-    [page, reset]
+    [page, reset, me.perms.join(',')]
   )
   useEffect(() => {
     refresh()
@@ -156,6 +102,7 @@ function App() {
       if (
         !player &&
         !spec &&
+        !e.target.closest('input, textarea, [contenteditable]') &&
         e.key === '/' &&
         !e.metaKey &&
         !e.ctrlKey &&
@@ -182,7 +129,7 @@ function App() {
     setSpec({ kind, phone, pick })
   }
   function open(p, mode) {
-    setPlayer({ name: p.name, mode })
+    setPlayer({ name: p.name, mode: can('control') ? mode : 'still' })
   }
   async function run(p, action) {
     if (locked.current.has(p.name)) throw Error('Для ' + p.name + ' уже выполняется команда')
@@ -196,7 +143,7 @@ function App() {
     }
   }
   async function power(group, on) {
-    const changes = group.filter((p) => (p.state === 'running') !== on)
+    const changes = group.filter((p) => (p.wanted ?? p.state === 'running') !== on)
     if (!changes.length) {
       notify('Состояние уже установлено')
       return
@@ -230,85 +177,109 @@ function App() {
       refresh()
     }
   }
-  const actions = { power, open, form, check, busy }
+  const busyPhones = new Set([
+    ...busy,
+    ...(phones || []).filter((p) => p.lease || p.archiving || p.checking).map((p) => p.name),
+  ])
+  const actions = { power, open, form, check, busy: busyPhones, can, notify, refresh }
+  const common = { phones: phones || [], form, can, me, refresh, notify }
+  const custom =
+    spec && ['archive', 'storage', 'meta', 'template', 'assign', 'install', 'batch'].includes(spec.kind)
   return (
     <>
-      <Header page={page} navigate={navigate} settings={() => form('settings')} />
-      <main className="shell pb-7 pt-[25px] max-sm:pt-5">
-        <div className="row page-title mb-5 justify-between max-sm:mb-4">
-          <h1>{pages[page][0]}</h1>
-          {page === 'phones' && (
-            <Button
-              variant="primary"
-              icon={Plus}
-              disabled={!phones || !!error}
-              onClick={() => form('create')}
-            >
-              Создать телефон
-            </Button>
+      <Frame me={me} page={page} navigate={navigate} settings={() => form('settings')}>
+        <main className="shell pb-7 pt-[25px] max-sm:pt-5">
+          {!account && (
+            <div className="row page-title mb-5 justify-between max-sm:mb-4">
+              <h1>{pages[page][0]}</h1>
+              {page === 'phones' && can('create') && (
+                <Button
+                  variant="primary"
+                  icon={Plus}
+                  disabled={!phones || !!error}
+                  onClick={() => form('create')}
+                >
+                  Создать телефон
+                </Button>
+              )}
+              {page === 'proxy' && !!phones?.length && (
+                <Button variant="primary" icon={Plus} onClick={() => form('proxy', phones[0], true)}>
+                  Назначить прокси
+                </Button>
+              )}
+              {page === 'events' && admin && !!events.length && (
+                <Button icon={Trash2} onClick={() => form('clear')}>
+                  Очистить
+                </Button>
+              )}
+            </div>
           )}
-          {page === 'proxy' && !!phones?.length && (
-            <Button variant="primary" icon={Plus} onClick={() => form('proxy', phones[0], true)}>
-              Назначить прокси
-            </Button>
+          {account && <Accounts page={page} me={me} navigate={navigate} />}
+          {page === 'archives' && <Archives admin={admin} onChange={refresh} />}
+          {page === 'checks' && <Checks {...common} />}
+          {['pool', 'keys', 'leases', 'requests', 'templates', 'apps', 'doc', 'note', 'diary'].includes(
+            page
+          ) && <Resources key={page} page={page} {...common} />}
+          {error && (
+            <div className="row mb-4 rounded-xl border bg-card px-4 py-2 text-sub" role="alert">
+              <WifiOff />
+              <span className="min-w-0 flex-1">{error}</span>
+              <IconButton icon={RefreshCw} label="Повторить" onClick={() => refresh()} />
+            </div>
           )}
-          {page === 'events' && !!events.length && (
-            <Button icon={Trash2} onClick={() => form('clear')}>
-              Очистить
-            </Button>
+          {!phones && !error && (
+            <div className="row justify-center py-20 text-muted-foreground">
+              <LoaderCircle className="animate-spin" />
+              Загрузка телефонов…
+            </div>
           )}
-        </div>
-        {error && (
-          <div className="row mb-4 rounded-xl border bg-card px-4 py-2 text-sub" role="alert">
-            <WifiOff />
-            <span className="min-w-0 flex-1">{error}</span>
-            <IconButton icon={RefreshCw} label="Повторить" onClick={() => refresh()} />
-          </div>
-        )}
-        {!phones && !error && (
-          <div className="row justify-center py-20 text-muted-foreground">
-            <LoaderCircle className="animate-spin" />
-            Загрузка телефонов…
-          </div>
-        )}
-        {phones && page === 'phones' && (
-          <>
-            {settings.stats && <Summary />}
-            <Devices
-              {...{ phones, actions, layout, filters, reset, status, setStatus, query, setQuery }}
-              setLayout={(v) => {
-                remember('layout', v)
-                setLayout(v)
-              }}
-              paused={!!current || !settings.tiles || !!error}
-            />
-          </>
-        )}
-        {phones && page === 'proxy' && <Proxies phones={phones} actions={actions} />}
-        {phones && page === 'events' && <Events key={events.length ? 'filled' : 'empty'} events={events} />}
-        <footer className="row mt-5 !gap-2 px-0.5 text-xs text-muted-foreground">
-          <span className={cn('dot !size-1.5', phones && !error && 'online')} />
-          {error ? 'Нет связи' : 'Локальный сервер'}
-          <span className="mx-1 h-3 w-px bg-input" />
-          {location.host}
-          <IconButton className="!size-6" label="Обновить" icon={RefreshCw} onClick={() => refresh()} />
-        </footer>
-      </main>
+          {phones && page === 'phones' && (
+            <>
+              {settings.stats && <Summary />}
+              <Devices
+                {...{ phones, actions, layout, filters, reset, status, setStatus, query, setQuery }}
+                setLayout={(v) => {
+                  remember('layout', v)
+                  setLayout(v)
+                }}
+                paused={!!current || !settings.tiles || !!error}
+              />
+            </>
+          )}
+          {phones && page === 'proxy' && <Proxies phones={phones} actions={actions} />}
+          {phones && page === 'events' && <Events key={events.length ? 'filled' : 'empty'} events={events} />}
+          <footer className="row mt-5 !gap-2 px-0.5 text-xs text-muted-foreground">
+            <span className={cn('dot !size-1.5', phones && !error && 'online')} />
+            {error ? 'Нет связи' : 'Локальный сервер'}
+            <span className="mx-1 h-3 w-px bg-input" />
+            {location.host}
+            <IconButton className="!size-6" label="Обновить" icon={RefreshCw} onClick={() => refresh()} />
+          </footer>
+        </main>
+      </Frame>
       {current && (
         <Player
           phone={current}
-          phones={phones}
+          phones={phones.filter((p) => !busyPhones.has(p.name))}
           preferences={settings}
           initialMode={player.mode}
           onSelect={(p) => open(p, player.mode)}
           onForm={form}
           onClose={() => setPlayer(null)}
-          onPower={() => power([current], false)}
+          canControl={can('control')}
+          canInstall={can('apps')}
+          canProxy={can('proxy')}
+          tools={<Tools key={current.id || current.name} phone={current} {...common} />}
+          onPower={can('control') ? () => power([current], false) : undefined}
         />
       )}
-      {spec && (
+      {custom && <Operations key={spec.kind} {...common} spec={spec} onClose={() => setSpec(null)} />}
+      {spec && !custom && (
         <Form
           spec={spec}
+          can={can}
+          admin={admin}
+          storage={() => form('storage')}
           phones={phones || []}
           preferences={settings}
           previewScale={(scale) => setSpec({ ...spec, scale })}
@@ -338,6 +309,6 @@ createRoot(document.getElementById('root')).render(
       </Empty>
     </div>
   ) : (
-    <App />
+    <AuthGate>{(me) => <App me={me} />}</AuthGate>
   )
 )

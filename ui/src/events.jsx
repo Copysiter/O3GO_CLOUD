@@ -17,6 +17,21 @@ import { Empty } from './dashboard'
 import { cn } from './ui/cn'
 
 const eventNames = {
+  restart: 'Перезапуск',
+  record: 'Запись экрана',
+  log: 'Журнал сети',
+  screen: 'Размер экрана',
+  accessibility: 'Специальные возможности',
+  install: 'Установка из библиотеки',
+  clear: 'Очистка приложения',
+  meta: 'Настройки телефона',
+  pool: 'Назначение прокси',
+  country: 'Страна прокси',
+  conditions: 'Условия тестирования',
+  event: 'Тестовое событие',
+  module: 'Модуль Root',
+  apps: 'Открытие приложений',
+  tap_text: 'Нажатие по надписи',
   create: 'Создание телефона',
   start: 'Включение',
   stop: 'Выключение',
@@ -174,7 +189,7 @@ function EventRows({ groups, now }) {
         <span className="ml-auto text-xs text-muted-foreground">{amount(rows.length)}</span>
       </div>
       <ul className="divide-y">
-        {rows.map(({ at, name, level, title }, idx) => {
+        {rows.map(({ at, name, level, title, actor }, idx) => {
           const { label, Icon } = levels[level]
           return (
             <li key={at + '-' + idx} data-level={level} className="event-row">
@@ -191,6 +206,7 @@ function EventRows({ groups, now }) {
               <span className="event-name">{title}</span>
               <span className="event-device truncate text-sub" title={name}>
                 {name}
+                {actor && ' · ' + actor}
               </span>
             </li>
           )
@@ -224,7 +240,11 @@ export function Events({ events }) {
       severity === 'warning' && entry.action === 'create'
         ? 'Телефон создан, прокси недоступен'
         : eventNames[entry.action] || entry.action
-    if (search && !(entry.name + ' ' + title).toLocaleLowerCase('ru').includes(search)) continue
+    if (
+      search &&
+      !(entry.name + ' ' + title + ' ' + (entry.actor || '')).toLocaleLowerCase('ru').includes(search)
+    )
+      continue
     const day = midnight(new Date(entry.at)),
       matches = level === 'all' || level === severity
     if (matches) days.set(day, (days.get(day) || 0) + 1)

@@ -1,0 +1,84 @@
+/* Keep the tools within the existing, independently scrolling player rail. */
+.player .viewer-tabs {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+.player .viewer-extra {
+  grid-column: 1 / -1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1 1 auto;
+}
+.player .viewer-tabs button {
+  height: calc(var(--power-height) - 8px);
+  min-width: 0;
+  font-size: 13px;
+}
+.player .viewer-fallback {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--fg);
+  text-align: left;
+}
+.player .viewer-fallback svg {
+  width: 14px;
+  height: 14px;
+}
+.player .viewer-fallback:hover {
+  text-decoration: underline;
+}
+@media (min-width: 611px) and (min-height: 666px) and (max-height: 725px) {
+  :root[data-scale] .player:has(.viewer-tabs) {
+    --tool-gap: 13px;
+  }
+  :root[data-scale] .player:has(.viewer-tabs) .viewer-tools {
+    padding-block: 16px;
+  }
+}
+@media (max-width: 610px) and (min-height: 536px), (max-width: 499px) {
+  :root[data-scale] .player:has(.viewer-tabs) {
+    min-width: min(100% - 20px, 342px);
+    --below: calc(
+      64px + 4 * var(--tool-gap) + var(--key-height) + var(--action-height) + var(--power-height) +
+        var(--meta-height)
+    );
+  }
+  :root[data-scale] .player:has(.viewer-fallback) {
+    --below: calc(
+      92px + 4 * var(--tool-gap) + var(--key-height) + var(--action-height) + var(--power-height) +
+        var(--meta-height)
+    );
+  }
+  :root[data-scale] .player:has(.viewer-tabs) .viewer-body {
+    background: var(--bg);
+  }
+  :root[data-scale] .player:has(.viewer-tabs) .stage {
+    width: min(100%, var(--display) * var(--device-ratio) + 2 * var(--inset));
+    margin-inline: auto;
+  }
+  :root[data-scale] .player:has(.viewer-tabs) .viewer-tools {
+    background: var(--surface);
+    max-height: min(var(--below), 55dvh);
+    overflow: auto;
+  }
+  .player .viewer-extra {
+    height: calc(var(--below) - 74px);
+  }
+  .player .viewer-keys:not(:has(~ .viewer-power)) {
+    grid-column: 1 / -1;
+  }
+}
+@media (min-width: 500px) and (max-height: 360px) {
+  :root[data-scale] .player:has(.viewer-tabs) .viewer-actions {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  :root[data-scale] .player:has(.viewer-tabs) .viewer-actions .btn {
+    justify-content: center;
+  }
+  :root[data-scale] .player:has(.viewer-tabs) .viewer-actions span {
+    display: none;
+  }
+}

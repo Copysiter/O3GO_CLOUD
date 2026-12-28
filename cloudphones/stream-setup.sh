@@ -92,7 +92,7 @@ systemctl restart ws-scrcpy-web.service
 
 ready=0
 for _ in $(seq 1 20); do
-  if systemctl is-active --quiet ws-scrcpy-web.service && curl -fsS --max-time 2 http://127.0.0.1:8000/ >/dev/null 2>&1; then
+  if systemctl is-active --quiet ws-scrcpy-web.service && curl -fsS --max-time 2 http://127.0.0.1:8000/healthz >/dev/null 2>&1; then
     ready=1
     break
   fi
@@ -103,4 +103,4 @@ if [ "$ready" != 1 ]; then
   journalctl -u ws-scrcpy-web.service -n 25 --no-pager >&2 || true
   exit 1
 fi
-echo "Stream is ready on http://127.0.0.1:8000/ (through the SSH tunnel)."
+echo "Stream is ready on port 8000. Sign in to the panel on port 8200 to start a session."

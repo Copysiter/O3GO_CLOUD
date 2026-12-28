@@ -17,6 +17,7 @@ export async function api(path, body, signal) {
     if (signal?.aborted) throw error
     throw new Error(`Нет связи с панелью. Проверьте порт ${location.port}.`)
   }
+  if (response.status === 401 && path !== 'me') window.dispatchEvent(new Event('cp:auth'))
   const value = await response.json().catch(() => null)
   if (!response.ok || !value) throw new Error(value?.error || 'Сервер не ответил на запрос')
   return value

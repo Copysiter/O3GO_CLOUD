@@ -63,6 +63,30 @@ async function main() {
             "utf8",
           ),
         });
+      if (pathname === "/api/me")
+        return route.fulfill({
+          json: {
+            name: "admin",
+            display: "Администратор",
+            role: "admin",
+            role_title: "Администратор",
+            perms: [
+              "view",
+              "control",
+              "apps",
+              "settings",
+              "archive",
+              "users",
+              "files",
+              "api_keys",
+              "proxy",
+              "checks",
+              "create",
+              "delete",
+            ],
+            must_change: false,
+          },
+        });
       if (pathname === "/api/phones") return route.fulfill({ json: phones });
       if (pathname === "/api/metrics")
         return route.fulfill({
@@ -84,7 +108,7 @@ async function main() {
         const format = new URL(route.request().url()).searchParams.get(
           "format",
         );
-        if (format === "thumb")
+        if (format === "thumb" || format === "png")
           return route.fulfill({ contentType: "image/png", body: png });
         assert.equal(format, "jpeg");
         snapshots++;
@@ -102,6 +126,9 @@ async function main() {
       throw new Error("Unexpected request: " + route.request().url());
     });
     await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: { readText: async () => "Тест\nвставки" },
+      });
       window.liveImageURLs = new Set();
       const create = URL.createObjectURL.bind(URL),
         revoke = URL.revokeObjectURL.bind(URL);
@@ -204,6 +231,21 @@ async function main() {
     await page.getByRole("menuitem", { name: "Переподключить" }).click();
     await streamURL();
     assert.deepEqual(commands.slice(7), Array(4).fill({ action: "connect" }));
+    await click("Ещё действия");
+    const pngDownload = page.getByRole("menuitem", { name: "Скачать PNG" });
+    assert.equal(
+      await pngDownload.getAttribute("href"),
+      "/api/phones/test-1/screen?format=png",
+    );
+    assert.equal(await pngDownload.getAttribute("download"), "test-1.png");
+    await page.keyboard.press("Escape");
+    await click("Ввод текста");
+    await click("Вставить с компьютера");
+    assert.equal(await page.locator("#send-text").inputValue(), "Тест вставки");
+    assert.equal(commands.at(-1).action, "connect");
+    await click("Ввести");
+    await page.locator("#send-text").waitFor({ state: "detached" });
+    assert.deepEqual(commands.at(-1), { action: "text", text: "Тест вставки" });
     await click("Закрыть");
     await page.waitForSelector("#streamFrame", { state: "detached" });
     await snapshot();

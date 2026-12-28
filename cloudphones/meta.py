@@ -1,0 +1,82 @@
+"""Group, tags, note, language and time zone of a phone. Kept on the server, survives a reset."""
+import json
+import re
+
+import device
+from proxies import UserError
+
+EMPTY = {"group": "", "tags": [], "note": "", "timezone": "", "locale": "", "idle": 0}
+ZONE = re.compile(r"[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}")
+LOCALE = re.compile(r"[a-z]{2,3}-[A-Z]{2}")
+
+
+def read(name):
+    try:
+        return EMPTY | json.loads((device.STATE / name / "meta.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return dict(EMPTY)
+
+
+def line(value, limit, what):
+    value = str(value).strip()
+    if len(value) > limit or value and not value.isprintable():
+        raise UserError(f"{what}: одна строка до {limit} символов")
+    return value
+
+
+def change(name, new):
+    data = read(name)
+    if "group" in new:
+        data["group"] = line(new["group"], 40, "Группа")
+    if "tags" in new:
+        if not isinstance(new["tags"], list) or len(new["tags"]) > 10:
+            raise UserError("Не больше 10 меток")
+        data["tags"] = list(dict.fromkeys(t for t in (line(x, 30, "Метка") for x in new["tags"]) if t))
+    if "note" in new:
+        note = str(new["note"]).strip()
+        if len(note) > 1000:
+            raise UserError("Заметка: до 1000 символов")
+        data["note"] = note
+    for key, pattern, what in (("timezone", ZONE, "Часовой пояс, например Europe/Amsterdam"), ("locale", LOCALE, "Язык, например ru-RU")):
+        if key in new:
+            value = str(new[key]).strip()
+            if value and not pattern.fullmatch(value):
+                raise UserError("Неверное значение. " + what)
+            data[key] = value
+    if "idle" in new:
+        if type(new["idle"]) is not int or not (new["idle"] == 0 or 5 <= new["idle"] <= 1440):
+            raise UserError("Автовыключение: от 5 до 1440 минут или 0")
+        data["idle"] = new["idle"]
+    path = device.folder(name) / "meta.json"
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    temp.replace(path)
+
+
+def prepare_once(name):
+    """One-time setup after a phone first boots, apart from the user's own settings.
+    Turns the sound on: redroid already has an audio output, we just raise each stream to its
+    top so apps have working sound. A mark on the server keeps it to once per phone."""
+    mark = device.folder(name) / "prepared"
+    if mark.exists():
+        return
+    device.as_root(name, "for s in 1 2 3 4 5; do "
+                   "max=$(cmd media_session volume --stream $s --get 2>&1 | grep -oE '[0-9]+]' | grep -oE '[0-9]+'); "
+                   "[ -n \"$max\" ] && cmd media_session volume --stream $s --set $max >/dev/null 2>&1; done")
+    mark.write_text("1")
+
+
+def apply_settings(name):
+    """Ordinary Android settings. Returns True when the phone has to restart for the new language."""
+    data, mark = read(name), device.folder(name) / "settings"
+    done = json.loads(mark.read_text()) if mark.exists() else {}
+    want = {k: data[k] for k in ("timezone", "locale")}
+    if all(not v or done.get(k) == v for k, v in want.items()):
+        return False
+    if want["timezone"] and done.get("timezone") != want["timezone"]:
+        device.as_root(name, f"settings put global auto_time_zone 0 && cmd alarm set-timezone {want['timezone']}")
+    language = want["locale"] and done.get("locale") != want["locale"]
+    if language:
+        device.as_root(name, f"setprop persist.sys.locale {want['locale']}")
+    mark.write_text(json.dumps(want))
+    return bool(language)

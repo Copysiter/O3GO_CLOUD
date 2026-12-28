@@ -6,6 +6,7 @@
 """
 
 import argparse
+import secrets
 import struct
 import sys
 import tempfile
@@ -14,6 +15,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 
+sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "cloudphones"))
 
@@ -59,6 +61,64 @@ def png(width=720, height=1520):
 SCREEN = png()
 
 
+def unavailable(*_args, **_kwargs):
+    raise proxies.UserError("В деморежиме эта операция недоступна")
+
+
+def isolate(work):
+    """Use a separate session cookie and only disposable data, including all new MVP stores."""
+    tempfile.tempdir = str(work)
+    panel.DATA = panel.device.DATA = work / "data"
+    panel.device.STATE = work / "state"
+    panel.DATA.mkdir()
+    panel.accounts.DIR = work / "accounts"
+    panel.accounts.COOKIE_NAME = "cp_preview_session"
+    panel.api.FILE = work / "api.db"
+    panel.templates.FILE = work / "templates.json"
+    panel.pool.FILE = work / "pool.json"
+    panel.library.DIR = work / "library"
+    panel.files.FILES = work / "files"
+    panel.knowledge.DOCS = work / "knowledge"
+    panel.knowledge.NOTES = work / "notes"
+    panel.checks.DIR = work / "reports"
+    panel.archives.store.path = work / "archive"
+    proxies.DIR = work / "proxy"
+    proxies.DIR.mkdir()
+    panel.archives.submit = panel.checks.start = panel.files.get = gapps.download = unavailable
+    panel.runtime.metrics = lambda _: {"disk": 12 << 30, "diskTotal": 80 << 30, "cpu": 18,
+                                       "memory": 3 << 30, "memoryTotal": 8 << 30, "network": 2.8}
+    panel.load.server = lambda: {"disk_free": 68 << 30, "disk": 80 << 30, "cpu": 18,
+                                 "memory": 8 << 30, "memory_used": 3 << 30}
+
+    def guard(event, args):
+        if event in ("socket.connect", "socket.getaddrinfo", "socket.sendto", "subprocess.Popen",
+                     "os.system", "os.exec", "os.posix_spawn", "os.spawn"):
+            unavailable()
+        if event == "sqlite3.connect" and not Path(args[0]).resolve().is_relative_to(work.resolve()):
+            unavailable()
+
+    sys.addaudithook(guard)
+    panel.accounts.init()
+    password = secrets.token_urlsafe(15)
+    panel.accounts.bootstrap(password)
+    return password
+
+
+class DemoHandler(panel.Handler):
+    def end_headers(self):
+        # Never connect an emulated phone to an actual streaming service.
+        self.send_header("Content-Security-Policy", "connect-src 'self'; frame-src 'none'; form-action 'self'")
+        super().end_headers()
+
+    def reply(self, code, body, kind="application/json", cookie=None):
+        if self.path == "/" and isinstance(body, bytes):
+            # Also keep "Open in a new tab" links on the demo origin.
+            origin = f"http://127.0.0.1:{panel.PORT}".encode()
+            for port in (8000, 28000):
+                body = body.replace(f"http://127.0.0.1:{port}".encode(), origin)
+        super().reply(code, body, kind, cookie)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8200)
@@ -68,27 +128,33 @@ def main():
     rules = set()
     temp = tempfile.TemporaryDirectory(prefix="cloudphones-preview-")
     work = Path(temp.name)
-    panel.DATA = work / "data"
-    panel.DATA.mkdir()
-    proxies.DIR = work / "proxy"
+    password = isolate(work)
 
-    def fake_run(command, timeout=60):
+    def fake_run(command, timeout=60, input=None):
         a = [str(part) for part in command]
         if a[:2] == ["docker", "ps"]:
             return "".join(
                 f"{name}\t{state['state']}\t{state['port']}\t{state['android']}\t"
-                f"{state['google']}\t{state['root']}\n"
+                f"{state['google']}\t{state['root']}\t0\t{state['screen']}\n"
                 for name, state in box.items()
             ).encode()
-        if a[:2] == ["docker", "run"]:
+        if a[:2] == ["docker", "create"]:
             name = a[a.index("--name") + 1]
             labels = dict(item.split("=", 1) for item in a if item.startswith("cloudphone."))
             box[name] = {
-                "state": "running", "port": int(labels["cloudphone.port"]),
+                "state": "created", "port": int(labels["cloudphone.port"]),
                 "android": labels["cloudphone.android"], "google": labels["cloudphone.google"],
-                "root": labels["cloudphone.root"],
+                "root": labels["cloudphone.root"], "screen": labels["cloudphone.screen"],
             }
             return b"demo-container\n"
+        if a[:2] == ["docker", "inspect"]:
+            return b"12345"
+        if a[0] == "nsenter" and "link" in a:
+            return b"2: eth0@if90:"
+        if a == ["ip", "-o", "link"]:
+            return b"90: demo0:"
+        if a[:2] == ["docker", "exec"]:
+            return b"1" if a[-1] == "sys.boot_completed" else b""
         if a[:2] == ["docker", "rm"]:
             box.pop(a[-1], None)
             return b""
@@ -98,6 +164,8 @@ def main():
         if a[0] == "adb":
             if len(a) > 1 and a[1] == "connect":
                 return b"connected\n"
+            if "echo yes" in a[-1]:
+                return b"yes"
             if "screencap" in a:
                 return SCREEN
             return b"Success\n"
@@ -120,17 +188,27 @@ def main():
     gapps.image = lambda android: f"demo/google:{android}"
     gapps.device_code = lambda _data: "4012345678901234567"
     magisk.image = lambda android, google: f"demo/magisk:{android}{'-google' if google else ''}"
-    panel.run = proxies.run = gapps.run = magisk.run = fake_run
-    panel.PORT = args.port
+    for module in (panel, panel.device, panel.conditions, panel.load, proxies, gapps, magisk):
+        module.run = fake_run
+
+    enqueue = panel.turn_on
+
+    def start_immediately(name):
+        enqueue(name)
+        panel.start_next()
+
+    panel.turn_on = start_immediately
 
     # Несколько примеров, чтобы были видны состояния, прокси, Google и root.
     panel.create("demo-google", proxies.parse("203.0.113.10:1080:demo:secret", "socks5"), "14", True, False)
     panel.create("demo-root", None, "13", False, True)
     panel.create("old-test", None, "12", False, False)
-    box["cp-old-test"]["state"] = "exited"
+    panel.turn_off("old-test")
 
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), panel.Handler)
-    print(f"Демо панели: http://127.0.0.1:{args.port}", flush=True)
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), DemoHandler)
+    panel.PORT = server.server_port
+    print(f"Демо панели: http://127.0.0.1:{panel.PORT}", flush=True)
+    print(f"Логин admin · пароль на время демонстрации {password}", flush=True)
     print("Это имитация: Docker, ADB, экран и прокси не настоящие. Ctrl+C — остановить.", flush=True)
     try:
         server.serve_forever()
@@ -138,6 +216,8 @@ def main():
         pass
     finally:
         server.server_close()
+        if panel.api.connection is not None:
+            panel.api.connection.close()
         temp.cleanup()
 
 

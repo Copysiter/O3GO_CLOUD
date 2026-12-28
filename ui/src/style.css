@@ -1,4 +1,9 @@
 @import 'tailwindcss' source(none);
+@import './screen.css';
+@import './archives.css';
+@import './auth.css';
+@import './fleet.css';
+@import './tools.css';
 @source "./";
 @custom-variant dark (&:where(.dark,.dark *));
 @theme inline {
