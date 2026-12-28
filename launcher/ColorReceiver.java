@@ -10,8 +10,12 @@ public final class ColorReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
         String rgb = intent.getStringExtra("rgb");
         if (rgb == null || !rgb.matches("[0-9A-Fa-f]{6}")) return;
-        int color = Color.parseColor("#" + rgb);
-        if (context.getSharedPreferences("home", 0).edit().putInt("color", color).commit())
+        String light = intent.getStringExtra("light");
+        if (light == null) light = rgb;
+        if (!light.matches("[0-9A-Fa-f]{6}")) return;
+        if (context.getSharedPreferences("home", 0).edit()
+            .putInt("color", Color.parseColor("#" + rgb))
+            .putInt("light", Color.parseColor("#" + light)).commit())
             setResultCode(1);
     }
 }

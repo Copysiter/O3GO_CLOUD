@@ -78,6 +78,9 @@ class Forbidden(Exception):
 def server():
     google = [v for v in images.versions() if v in gapps.versions()]
     return {"x86": images.is_x86(), "versions": images.versions(), "google": google,
+            "home": {"next": home.next_pair(), "pairs": [
+                {"id": key, "dark": dark, "light": light, "title": f"{a} / {b}"}
+                for key, (dark, light, a, b) in home.PALETTE.items()]},
             "root": [v for v in images.versions() if v in magisk.VERSIONS]}
 
 
@@ -136,7 +139,9 @@ def restart(name):
 def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, *, exclusive=False, background=None):
     if not NAME.fullmatch(name):
         raise UserError("Имя: латинские буквы, цифры и дефис, до 24 символов")
-    background = home.validate(background)
+    automatic = background == "auto"
+    if not automatic:
+        background = home.validate(background)
     if background and not home.APK.is_file():
         raise UserError("На сервере нет пакета Cloudephones Home")
     images.base(android)
@@ -161,6 +166,8 @@ def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, 
         if proxy:
             proxies.apply(port, proxy)
         try:
+            if automatic:
+                background = home.next_pair()
             launch(name, port, android, google, root, certs, image, view, background=background)
         except Exception:
             if not any(p["name"] == name for p in phones()):
@@ -170,6 +177,8 @@ def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, 
                 except OSError:
                     pass
             raise
+        if automatic:
+            home.advance(background)
     return port
 
 
@@ -888,7 +897,7 @@ class Handler(BaseHTTPRequestHandler):
                 port = create(name, proxy, str(version),
                           chosen.get("google") is True, chosen.get("root") is True, chosen.get("certs") is True,
                               str(chosen.get("screen") or screens.BASIC), exclusive=body.get("exclusive") is True,
-                              background=body.get("background", chosen.get("background")))
+                              background=body.get("background", chosen.get("background", "auto")))
                 if template:
                     templates.finish(name, template)
                 if group:

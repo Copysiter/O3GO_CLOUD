@@ -2,6 +2,8 @@ package app.cloudephones.home;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -113,7 +115,11 @@ public final class Home extends Activity {
     }
 
     private void render() {
-        int bg = getSharedPreferences("home", 0).getInt("color", 0xff35465d);
+        SharedPreferences prefs = getSharedPreferences("home", 0);
+        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        int dark = prefs.getInt("color", 0xff35465d);
+        int bg = night ? dark : prefs.getInt("light", dark);
         boolean light = Color.luminance(bg) > 0.18;
         ink = light ? Color.BLACK : Color.WHITE;
         Window window = getWindow();

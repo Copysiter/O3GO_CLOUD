@@ -217,16 +217,20 @@ async function run() {
     await field("group", "Test");
     await pick("Подключение", "Каждому свой свободный · 2");
     await page.getByRole("switch", { name: "Однотонный фон" }).click();
-    await click("Бирюзовый");
-    assert.equal(await page.getByLabel("Свой цвет").inputValue(), "#266d70");
-    await page.getByLabel("Свой цвет").fill("#396d78");
+    const swatches = page.locator(".home-colors button");
+    assert.equal(await swatches.count(), 10);
+    await click("Бирюза / Мята");
+    assert.equal(await role("button", "По очереди").getAttribute("aria-pressed"), "false");
+    await click("По очереди");
+    assert.equal(await swatches.first().getAttribute("aria-pressed"), "true");
+    await click("Бирюза / Мята");
     await screenshot("create");
     await click("Создать");
     await text("Результаты создания");
     await page.keyboard.press("Escape");
     const group = (await get("phones")).filter((x) => x.group === "Test");
     assert.equal(group.length, 2);
-    assert.ok(group.every((x) => x.background === "#396d78" && !x.problem));
+    assert.ok(group.every((x) => x.background === "teal" && !x.problem));
     assert.equal(new Set(group.map((x) => x.proxy)).size, 2);
     assert.ok(group.every((x) => x.android === "14" && x.google));
     await click("Устройства");
@@ -424,6 +428,23 @@ async function run() {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    await click("Создать телефон");
+    await field("name", "rotate");
+    await field("count", "2");
+    await role("button", "По очереди").waitFor();
+    assert.equal(await role("button", "По очереди").getAttribute("aria-pressed"), "true");
+    assert.equal(await swatches.count(), 10);
+    await swatches.last().scrollIntoViewIfNeeded();
+    assert.ok(await swatches.evaluateAll((els) => els.every((e) => {
+      const {left, right} = e.getBoundingClientRect();
+      return left >= 0 && right <= innerWidth;
+    })));
+    await screenshot("rotate-mobile");
+    await click("Создать");
+    await text("Результаты создания");
+    const rotated = (await get("phones")).filter((x) => x.name.startsWith("rotate-"));
+    assert.deepEqual(rotated.map((x) => x.background), ["basalt", "graphite"]);
+    assert.equal((await get("server")).home.next, "indigo");
     assert.deepEqual(errors, []);
     console.log(
       "PASS fleet UI, real panel routes, template, free proxies, cross-layout multi-select, APK, notes, API keys",

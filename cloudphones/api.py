@@ -240,7 +240,8 @@ def take(key, body):
         raise ApiError(403, "no_rights", "Телефон с Root создаёт администратор панели")
     if clean and "phone" in body or not clean and ("proxy" in body or "screen" in body or "background" in body):
         raise ApiError(400, "bad_request", "phone - для готового телефона, proxy, screen и background - только вместе с clean")
-    home.validate(body.get("background"))
+    if body.get("background") != "auto":
+        home.validate(body.get("background"))
     screens.get(body.get("screen", screens.BASIC))
     proxy = choose_proxy(body) if clean else None
     group = meta.line(body.get("group", ""), 40, "Группа")

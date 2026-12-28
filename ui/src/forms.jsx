@@ -1,4 +1,4 @@
-import { ClipboardPaste, HardDrive, Layers3, ShieldCheck, Palette, Pipette, Check } from 'lucide-react'
+import { ClipboardPaste, HardDrive, Layers3, ShieldCheck, Palette, Repeat2 } from 'lucide-react'
 import { Upload, Input, useData, validApk } from './resources'
 import { types } from './proxy'
 import { Results } from './operations'
@@ -8,18 +8,11 @@ import { Button } from './ui/button'
 import { Choice, Field, IconButton, Message, Modal, Segment, Toggle } from './controls'
 import { api, command, notifyError, sendFile, streamModes } from './api'
 
-const colors = [
-  ['#35465d', 'Графит'],
-  ['#325e92', 'Синий'],
-  ['#266d70', 'Бирюзовый'],
-  ['#506749', 'Оливковый'],
-  ['#655388', 'Сиреневый'],
-  ['#95565d', 'Терракотовый'],
-  ['#d3c4ae', 'Песочный'],
-]
-
-function Background({ value, onChange }) {
-  const [last, setLast] = useState(colors[0][0])
+function Background({ value, onChange, palette, count }) {
+  const [last, setLast] = useState('auto')
+  const auto = value === 'auto'
+  const selected = auto ? palette?.next : value
+  const pair = palette?.pairs.find((p) => p.id === selected)
   return (
     <div className="grid gap-2">
       <Toggle
@@ -31,33 +24,37 @@ function Background({ value, onChange }) {
           onChange(on ? last : null)
         }}
       />
-      {value && (
-        <div className="home-colors" role="group" aria-label="Цвет рабочего стола">
-          {colors.map(([hex, title]) => (
-            <button
-              type="button"
-              key={hex}
-              title={title}
-              aria-label={title}
-              aria-pressed={value === hex}
-              style={{ backgroundColor: hex }}
-              onClick={() => onChange(hex)}
-            >
-              {value === hex && <Check size={16} color={hex === '#d3c4ae' ? '#17191e' : 'white'} />}
+      {value && palette && (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <button type="button" className="home-auto" aria-pressed={auto} onClick={() => onChange('auto')}>
+              <Repeat2 size={15} /> По очереди
             </button>
-          ))}
-          <label title="Выбрать другой цвет" className="home-custom">
-            <span aria-hidden className="size-4 rounded-full border" style={{ backgroundColor: value }} />
-            <Pipette size={14} />
-            <span>{value.toUpperCase()}</span>
-            <input
-              type="color"
-              aria-label="Свой цвет"
-              value={value}
-              onChange={(e) => onChange(e.target.value)}
-            />
-          </label>
-        </div>
+            <span className="text-right text-xs text-sub" aria-live="polite">
+              {auto && count > 1 && 'Начнём с пары «'}
+              {pair?.title ?? value}
+              {auto && count > 1 && '»'}
+            </span>
+          </div>
+          <div className="home-colors" role="group" aria-label="Цвет рабочего стола">
+            {palette.pairs.map(({ id, title, dark, light }) => (
+              <button
+                type="button"
+                key={id}
+                title={title}
+                aria-label={title}
+                aria-pressed={selected === id}
+                onClick={() => onChange(id)}
+              >
+                <span style={{ background: `linear-gradient(135deg, ${dark} 49.5%, ${light} 50.5%)` }} />
+              </button>
+            ))}
+          </div>
+          <p className="helper">
+            {count > 1 && (auto ? 'У каждого телефона своя пара. ' : 'Одна пара для всей группы. ')}
+            {pair ? 'Оттенок меняется вместе с темой Android.' : 'Фиксированный цвет из шаблона.'}
+          </p>
+        </>
       )}
     </div>
   )
@@ -126,7 +123,8 @@ export default function Form({
   const free = pool?.filter((x) => !x.phones.length) || []
   const preset = templates?.find((x) => x.id === template)
   const [picked, setPicked] = useState(undefined)
-  const background = picked !== undefined ? picked : preset ? (preset.background ?? null) : colors[0][0]
+  const background =
+    picked !== undefined ? picked : preset?.background !== undefined ? preset.background : 'auto'
   const [android, setAndroid] = useState('13'),
     [google, setGoogle] = useState(false),
     [root, setRoot] = useState(false)
@@ -400,7 +398,13 @@ export default function Form({
                 )}
                 {proxyFields}
               </div>
-              <Background key={template} value={background} onChange={setPicked} />
+              <Background
+                key={template}
+                value={background}
+                onChange={setPicked}
+                palette={server?.home}
+                count={count}
+              />
               {!preset && (
                 <div className="grid gap-2 border-t pt-3">
                   <Toggle
