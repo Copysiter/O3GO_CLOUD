@@ -3,7 +3,6 @@ import {
   CircleCheck,
   Download,
   FileText,
-  FlaskConical,
   Globe2,
   LoaderCircle,
   Play,
@@ -258,6 +257,7 @@ export function Checks({ phones, me, notify, refresh }) {
   const [data, error, reload] = useData('checks', 3000)
   const [stopping, setStopping] = useState(null)
   const current = data?.reports.find((r) => r.state === 'running')
+  const empty = data?.reports.length === 0 && !error
   const running = phones.filter((p) => p.checking).length
   const close = () => setModal(null)
   async function mutate(body, message) {
@@ -267,8 +267,8 @@ export function Checks({ phones, me, notify, refresh }) {
     refresh()
   }
   return (
-    <section className="grid gap-4 min-w-0" aria-label="Проверки приложений">
-      <div className="row justify-between flex-wrap">
+    <section className={empty ? 'checks-start' : 'grid gap-4 min-w-0'} aria-label="Проверки приложений">
+      <div className={empty ? 'row justify-between page-title' : 'row justify-between flex-wrap'}>
         <h1>Проверки</h1>
         <div className="row">
           <IconButton icon={RefreshCw} label="Обновить отчёты" onClick={reload} />
@@ -291,16 +291,23 @@ export function Checks({ phones, me, notify, refresh }) {
         </p>
       )}
       <Message error={!!error}>{error || (!data ? 'Загружаем отчёты…' : '')}</Message>
-      {data && !data.reports.length && (
-        <div className="panel text-center py-12 px-4">
-          <div className="iconbox mx-auto mb-3">
-            <FlaskConical />
-          </div>
-          <h2 className="font-medium">Проверок пока нет</h2>
-          <p className="helper mt-1 mx-auto max-w-md">
-            Запустите сборку из библиотеки на временных телефонах. В отчёте сохранятся снимки экранов, сбои и
-            замечания к интерфейсу.
-          </p>
+      {empty && (
+        <div className="section-empty">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            width="32"
+            height="32"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.45"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M9 3h6m-5 0v7L4 19q-1 2 2 2h12q3 0 2-2l-6-9V3M7 15h10" />
+          </svg>
+          <h2>Проверок пока нет</h2>
+          <p>Выберите сборку из библиотеки и сравните её работу на временных телефонах.</p>
         </div>
       )}
       {data?.reports.map((r) => {

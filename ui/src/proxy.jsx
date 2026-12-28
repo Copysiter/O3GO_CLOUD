@@ -24,26 +24,101 @@ import {
   DropdownMenuSeparator,
 } from './ui/dropdown'
 import { dt, eachLimit, Editor, Input, useData } from './resources'
-import { Empty } from './dashboard'
 
-const types = [
+export const types = [
   ['socks5', 'SOCKS5'],
   ['http', 'HTTP'],
 ]
-const regions = new Intl.DisplayNames(['ru'], { type: 'region' })
+const regions = new Intl.DisplayNames(['ru'], { type: 'region', style: 'short' })
+const codes =
+  'AM AR AT AE AU AZ BE BG BR BY CA CH CN CZ DE DK EE ES FI FR GB GE GR HK HU ID IE IL IN IT JP KG KZ LT LV MD MX MY NL NO PH PL PT RO RS RU SE SG TH TR UA US UZ VN ZA'.split(
+    ' '
+  )
+export function countryOptions(current) {
+  return [...new Set([current, ...codes].filter(Boolean))]
+    .map((c) => [c, regions.of(c)])
+    .sort((a, b) => a[1].localeCompare(b[1], 'ru'))
+}
+function Empty({ icon: Icon, title, text, children }) {
+  return (
+    <div className="section-empty">
+      <Icon aria-hidden />
+      <h2>{title}</h2>
+      <p>{text}</p>
+      {children}
+    </div>
+  )
+}
 function codeOf(p) {
   const code = p.region || p.seen?.country || p.country
   return /^[A-Z]{2}$/.test(code) ? code : ''
 }
 function country(p) {
   const code = codeOf(p)
-  return code ? regions.of(code) : 'Не указана'
+  return code ? regions.of(code) : 'Другая страна'
 }
 const address = (p) => p.host + ':' + p.port
 const title = (p) => p.title || p.host
 const protocol = (p) => p.type.toUpperCase()
+const flags = {
+  JP: (
+    <>
+      <circle cx="9" cy="6" r="3.5" fill="#c53e59" />
+    </>
+  ),
+  NL: (
+    <>
+      <path fill="#b63743" d="M0 0h18v4H0z" />
+      <path fill="#3058a3" d="M0 8h18v4H0z" />
+    </>
+  ),
+  DE: (
+    <>
+      <path fill="#292a2f" d="M0 0h18v4H0z" />
+      <path fill="#dc4645" d="M0 4h18v4H0z" />
+      <path fill="#f3c952" d="M0 8h18v4H0z" />
+    </>
+  ),
+  FI: (
+    <>
+      <path fill="#325793" d="M5 0h3v12H5zM0 4.5h18v3H0z" />
+    </>
+  ),
+  US: (
+    <>
+      <path stroke="#d95356" d="M0 .5h18M0 2.4h18M0 4.2h18M0 6h18M0 7.9h18M0 9.7h18M0 11.5h18" />
+      <path fill="#3c598e" d="M0 0h8v6H0z" />
+      <path stroke="white" strokeWidth=".7" strokeDasharray=".9 1" d="M.8 1.5h7M.8 3h7M.8 4.5h7" />
+    </>
+  ),
+  FR: (
+    <>
+      <path fill="#335891" d="M0 0h6v12H0z" />
+      <path fill="#de5351" d="M12 0h6v12h-6z" />
+    </>
+  ),
+  SE: (
+    <>
+      <path fill="#2675af" d="M0 0h18v12H0z" />
+      <path fill="#ffe479" d="M5 0h2v12H5zM0 5h18v2H0z" />
+    </>
+  ),
+}
 function Flag({ item }) {
   const code = codeOf(item)
+  if (flags[code])
+    return (
+      <svg
+        className="px-country"
+        aria-label={country(item)}
+        role="img"
+        viewBox="0 0 18 12"
+        preserveAspectRatio="none"
+      >
+        <path fill="#f9fafc" d="M0 0h18v12H0z" />
+        {flags[code]}
+      </svg>
+    )
   return code ? (
     <span className="px-flag" aria-hidden>
       {String.fromCodePoint(...[...code].map((c) => 127397 + c.charCodeAt(0)))}
@@ -64,7 +139,7 @@ function Status({ seen }) {
     </div>
   )
 }
-function Details({ item: p }) {
+export function Details({ item: p }) {
   return (
     <div className="px-details">
       <div className="row">
@@ -86,7 +161,6 @@ function Details({ item: p }) {
       {(p.rotation || p.seen?.changes) && (
         <p className="px-warning">IP может меняться при каждом подключении.</p>
       )}
-      {!!p.phones.length && <p className="helper">Используют адрес · {p.phones.join(', ')}</p>}
     </div>
   )
 }
@@ -94,19 +168,19 @@ function Details({ item: p }) {
 function Import({ close, mutate }) {
   const [lines, setLines] = useState(''),
     [type, setType] = useState('socks5'),
-    [preview, show] = useState('')
+    [preview, show] = useState(null)
   useEffect(() => {
-    show('')
+    show(null)
     if (!lines.trim()) return
     const request = new AbortController()
     const timer = setTimeout(async () => {
       try {
         const r = await api('pool', { preview: lines, type }, request.signal)
-        if (!request.signal.aborted) show('Новых — ' + r.added + ' · повторов — ' + r.repeated)
+        if (!request.signal.aborted) show(r)
       } catch (e) {
-        if (!request.signal.aborted) show(e.message)
+        if (!request.signal.aborted) show({ error: e.message })
       }
-    }, 420)
+    }, 230)
     return () => {
       clearTimeout(timer)
       request.abort()
@@ -117,32 +191,47 @@ function Import({ close, mutate }) {
       title="Импорт прокси"
       submit="Добавить"
       onClose={close}
-      blocked={!lines.trim()}
+      blocked={!preview?.added}
       onSave={() => mutate({ add: lines, type })}
     >
       <Choice label="Протокол для строк без префикса" options={types} value={type} onChange={setType} />
       <Field id="lines" label="По одному адресу в строке · до 500">
         <textarea
           id="lines"
+          autoFocus
+          autoComplete="off"
           className="control multiline"
           rows={7}
           spellCheck={false}
           required
           value={lines}
-          onChange={(e) => setLines(e.target.value)}
+          onChange={(e) => {
+            show(null)
+            setLines(e.target.value)
+          }}
           placeholder={'host:port:логин:пароль\nлогин:пароль@host:port\nhttp://host:port\nsocks5://host:port'}
         />
       </Field>
       <div className="row justify-between px-import">
-        <span className="helper" aria-live="polite">
-          {preview}
+        <span className={preview?.error ? 'text-destructive' : 'helper'} aria-live="polite">
+          {preview?.error ||
+            (preview
+              ? preview.added
+                ? 'Новых — ' + preview.added + ' · повторов — ' + preview.repeated
+                : 'Все прокси уже есть в списке.'
+              : lines.trim()
+                ? 'Проверяем строки…'
+                : '')}
         </span>
         <Button
           icon={FileText}
           variant="ghost"
           disabled={!!lines.trim()}
           title="Вставить пример с тестовыми адресами"
-          onClick={() => setLines('192.0.2.45:1080\nhttp://203.0.113.8:8080')}
+          onClick={() => {
+            setLines('192.0.2.78:1080\nhttp://198.51.100.22:8080\n192.0.2.78:1080:example_c_SE:demo')
+            document.getElementById('lines').focus()
+          }}
         >
           Пример
         </Button>
@@ -161,20 +250,7 @@ function Profile({ item, close, mutate }) {
   const [rotation, setRotation] = useState(!!item?.rotation),
     [clearAuth, clear] = useState(false)
   const [region, setRegion] = useState(codeOf(item || {}) || 'none')
-  const codes = [
-    ...new Set(
-      [
-        codeOf(item || {}),
-        ...'AM AR AT AE AU AZ BE BG BR BY CA CH CN CZ DE DK EE ES FI FR GB GE GR HK HU ID IE IL IN IT JP KG KZ LT LV MD MX MY NL NO PH PL PT RO RS RU SE SG TH TR UA US UZ VN ZA'.split(
-          ' '
-        ),
-      ].filter(Boolean)
-    ),
-  ]
-  const countries = [
-    ['none', 'Не указана'],
-    ...codes.map((c) => [c, regions.of(c)]).sort((a, b) => a[1].localeCompare(b[1], 'ru')),
-  ]
+  const countries = [['none', 'Другая страна'], ...countryOptions(codeOf(item || {}))]
   return (
     <Editor
       title={item ? 'Изменить прокси' : 'Новый прокси'}
@@ -256,9 +332,7 @@ function Profile({ item, close, mutate }) {
         </>
       )}
       <Toggle label="Ротация IP и выбор страны" checked={rotation} onChange={setRotation} />
-      <p className="helper">
-        Страна и ротация описывают адрес в списке. Доступные режимы подключения зависят от провайдера.
-      </p>
+      <p className="helper">Ротацию IP и смену страны обеспечивает провайдер.</p>
       {!!item?.phones.length && (
         <p className="note">
           При смене адреса или данных входа связанные телефоны переподключатся. Адрес используют{' '}
@@ -269,51 +343,73 @@ function Profile({ item, close, mutate }) {
   )
 }
 
-function Assign({ item, phones, close, done }) {
+function Assign({ item, phones, rows, close, done, notify }) {
   const eligible = phones.filter(
     (p) => !p.lease && !p.archiving && !p.checking && !item.phones.includes(p.name)
   )
-  const [phone, choose] = useState('')
+  const [phone, choose] = useState(eligible[0]?.name || '')
   const [region, setRegion] = useState(item.country || '')
-  const name = phone || eligible[0]?.name
+  const info = (
+    <>
+      <Details item={item} />
+      {!!item.phones.length && (
+        <p className="helper">Уже используют этот адрес — {item.phones.join(', ')}.</p>
+      )}
+    </>
+  )
+  if (!eligible.length)
+    return (
+      <Modal title="Назначение прокси" onClose={close}>
+        {info}
+        <p className="helper">Нет других доступных телефонов.</p>
+        <Done close={close} />
+      </Modal>
+    )
   return (
     <Editor
       title="Назначить прокси"
       submit="Назначить"
       onClose={close}
-      blocked={!eligible.some((p) => p.name === name)}
+      blocked={!eligible.some((p) => p.name === phone)}
       onSave={async () => {
         try {
-          await command(name, 'pool', { id: item.id, country: region })
+          const result = await command(phone, 'pool', { id: item.id, country: region })
+          notify('Прокси назначен · ' + phone + (result.ip ? ' · ' + result.ip : ''))
         } finally {
           done()
         }
       }}
     >
-      <Details item={item} />
-      {eligible.length ? (
-        <>
-          <Choice
-            label="Телефон"
-            value={name}
-            onChange={choose}
-            options={eligible.map((p) => [p.name, p.name + ' · ' + (p.proxy || 'Без прокси')])}
-          />
-          {item.country && (
-            <Input
-              label="Код страны подключения"
-              name="country"
-              value={region}
-              maxLength={2}
-              onChange={(e) => setRegion(e.target.value.toUpperCase())}
-            />
-          )}
-          <p className="helper">Подключение заменит текущее только на выбранном телефоне.</p>
-        </>
-      ) : (
-        <p className="helper">Нет других доступных телефонов.</p>
+      {info}
+      <Choice
+        label="Телефон"
+        value={phone}
+        onChange={choose}
+        options={eligible.map((p) => [
+          p.name,
+          p.name + ' · ' + (rows.find((x) => x.phones.includes(p.name))?.title || p.proxy || 'Без прокси'),
+        ])}
+      />
+      {item.country && (
+        <Choice
+          label="Страна подключения"
+          value={region}
+          options={countryOptions(item.country)}
+          onChange={setRegion}
+        />
       )}
+      <p className="helper">Выбранное подключение заменит текущее только на этом телефоне.</p>
     </Editor>
+  )
+}
+
+function Done({ close }) {
+  return (
+    <div className="form-end">
+      <Button variant="primary" onClick={close}>
+        Готово
+      </Button>
+    </div>
   )
 }
 
@@ -341,7 +437,7 @@ function Actions({ item, open }) {
           Изменить прокси
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="text-destructive" onSelect={() => open('remove', item)}>
+        <DropdownMenuItem variant="destructive" onSelect={() => open('remove', item)}>
           <Trash2 />
           Убрать из списка
         </DropdownMenuItem>
@@ -355,8 +451,19 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
   const [query, search] = useState(''),
     [modal, edit] = useState(null),
     [busy, mark] = useState('')
-  const open = (action, item) => edit({ action, item }),
-    close = () => edit(null)
+  const close = () => edit(null)
+  function open(action, item) {
+    if (
+      action === 'edit' &&
+      item?.phones.some((name) =>
+        phones.some((p) => p.name === name && (p.lease || p.checking || p.archiving))
+      )
+    ) {
+      notify('Дождитесь завершения операции с телефоном', true)
+      return
+    }
+    edit({ action, item })
+  }
   const p = modal?.item
   const rows = (Array.isArray(data) ? data : []).filter((item) => !free || !item.phones.length)
   const q = query.trim().toLowerCase()
@@ -373,7 +480,7 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
   async function mutate(body) {
     const result = await api('pool', body)
     done()
-    search('')
+    if (body.add || (!body.remove && !body.save?.id)) search('')
     notify(
       body.add
         ? 'Добавлено ' + result.added + ' · Повторов ' + result.repeated
@@ -383,10 +490,23 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
     )
   }
   async function check(one) {
-    const items = one ? [one] : shown
+    if (one) {
+      mark(one.id)
+      try {
+        const seen = await api('pool', { check: one.id })
+        notify('Прокси работает · ' + seen.ip)
+      } catch (e) {
+        notify(e.message, true)
+      } finally {
+        mark('')
+        reload()
+      }
+      return
+    }
+    const items = shown
     let completed = 0,
       failed = 0
-    mark(one?.id || '0 / ' + items.length)
+    mark('0 / ' + items.length)
     try {
       await eachLimit(items, async (x) => {
         try {
@@ -394,7 +514,7 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
         } catch {
           failed++
         }
-        if (!one) mark(++completed + ' / ' + items.length)
+        mark(++completed + ' / ' + items.length)
       })
       notify('Проверено ' + items.length + ' · Ошибок ' + failed, !!failed)
     } finally {
@@ -404,13 +524,18 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
   }
   return (
     <>
-      <div className="page-title row justify-between">
+      <div className="page-title row justify-between px-heading">
         <h1>{free ? 'Свободные прокси' : 'Прокси'}</h1>
-        <div className="row flex-wrap">
+        <div className="row title-actions flex-wrap">
           <Button icon={Upload} title="Добавить список адресов" onClick={() => open('import')}>
             Импорт
           </Button>
-          <Button icon={Plus} variant="primary" onClick={() => open('edit')}>
+          <Button
+            icon={Plus}
+            title="Добавить HTTP или SOCKS5 в общий список"
+            variant="primary"
+            onClick={() => open('edit')}
+          >
             Добавить прокси
           </Button>
         </div>
@@ -482,7 +607,7 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
                       <td>
                         <button
                           className="row px-link"
-                          title="Сведения о прокси"
+                          title="Посмотреть строку подключения, внешний IP и связанные телефоны"
                           onClick={() => open('info', item)}
                         >
                           <Flag item={item} />
@@ -508,7 +633,9 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
                         {item.phones.length ? (
                           <button
                             className="row px-link"
-                            title={item.phones.join(', ')}
+                            title={
+                              'Назначить ещё одному телефону. Используют адрес — ' + item.phones.join(', ')
+                            }
                             onClick={() => open('assign', item)}
                           >
                             {item.phones[0]}
@@ -518,6 +645,7 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
                           <Button
                             variant="ghost"
                             className="px-assign"
+                            title="Выбрать телефон для подключения"
                             icon={Plus}
                             onClick={() => open('assign', item)}
                           >
@@ -527,7 +655,11 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
                       </td>
                       <td>
                         <div className="row justify-end actions">
-                          <Button disabled={!!busy} onClick={() => check(item)}>
+                          <Button
+                            disabled={!!busy}
+                            title="Проверить доступность и внешний IP"
+                            onClick={() => check(item)}
+                          >
                             {busy === item.id ? 'Проверяем…' : 'Проверить'}
                           </Button>
                           <Actions item={item} open={open} />
@@ -543,18 +675,25 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
       )}
       {modal?.action === 'import' && <Import close={close} mutate={mutate} />}
       {modal?.action === 'edit' && <Profile item={p} close={close} mutate={mutate} />}
-      {modal?.action === 'assign' && <Assign item={p} phones={phones} close={close} done={done} />}
+      {modal?.action === 'assign' && (
+        <Assign item={p} phones={phones} rows={data} notify={notify} close={close} done={done} />
+      )}
       {modal?.action === 'info' && (
         <Modal title="Сведения о прокси" onClose={close}>
           <Details item={p} />
-          {!p.phones.length && <p className="helper">Нет назначений</p>}
+          <div className="px-line">
+            <div className="legend">Телефоны</div>
+            <span>{p.phones.join(', ') || 'Нет назначений'}</span>
+          </div>
           <details className="px-line">
-            <summary>Показать строку</summary>
+            <summary title="Раскрыть адрес без учётных данных">Показать строку</summary>
             <code>
               {p.type}://{p.auth ? '••••:••••@' : ''}
               {address(p)}
             </code>
+            {p.auth && <p className="helper">Логин и пароль скрыты.</p>}
           </details>
+          <Done close={close} />
         </Modal>
       )}
       {modal?.action === 'remove' && (
@@ -565,7 +704,10 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
           submit="Убрать"
           onSave={() => mutate({ remove: p.id })}
         >
-          <p>{title(p)} исчезнет из общего списка. Подключения на телефонах сохранятся.</p>
+          <p>
+            Прокси <strong>{title(p)}</strong> исчезнет из общего списка.{' '}
+            {p.phones.length ? 'Подключения сохранятся на телефонах — ' + p.phones.join(', ') + '.' : ''}
+          </p>
         </Editor>
       )}
     </>

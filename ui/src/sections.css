@@ -154,6 +154,7 @@
   flex-wrap: wrap;
 }
 :root[data-scale] .px-grid {
+  border-radius: 16px;
   container-type: inline-size;
 }
 :root[data-scale] .px-grid th,
@@ -251,6 +252,9 @@
   font-size: 14px;
 }
 .px-line .legend {
+  font-size: 13px;
+  font-weight: 460;
+  color: var(--sub);
   margin-bottom: 5px;
 }
 .px-line summary {
@@ -449,11 +453,13 @@
 }
 .px-details {
   display: grid;
-  gap: 10px;
-  padding: 16px;
-  border-radius: 14px;
+  gap: 9px;
+  padding: 15px;
+  border-radius: 13px;
   background: var(--bg);
-  font-size: 14px;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.5;
 }
 .px-details .pair {
   display: flex;
@@ -462,8 +468,7 @@
   gap: 12px;
 }
 .px-details .pair b {
-  color: var(--fg);
-  font-weight: 500;
+  font-weight: 470;
   min-width: 0;
 }
 :root[data-scale] .px-grid .px-assign {
@@ -474,7 +479,7 @@
 :root[data-scale] .px-grid .px-assign:hover {
   background: var(--blue-bg);
 }
-@media (max-width: 480px) {
+@media (max-width: 359px) {
   .px-fields:not(.address-fields) {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -496,5 +501,163 @@
     position: sticky;
     top: calc(var(--navheight) + 22px);
     max-height: min(62dvh, calc(100dvh - var(--navheight) - 48px));
+  }
+}
+
+.section-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 11px;
+  padding: clamp(48px, 7vw, 100px) 18px;
+  border: 1px solid var(--quiet);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--dim);
+  text-align: center;
+  font-size: 16px;
+  line-height: 1.45;
+  letter-spacing: -0.014em;
+}
+.section-empty > svg {
+  width: 32px;
+  height: 32px;
+  stroke-width: 1.45;
+  margin-bottom: 6px;
+}
+.section-empty h2 {
+  color: var(--fg);
+  font-size: 18px;
+  line-height: 1.35;
+  letter-spacing: -0.022em;
+  font-weight: 550;
+}
+@media (max-width: 725px) {
+  .workspace :is(.checks-start .page-title, .px-heading) {
+    margin-bottom: 17px;
+  }
+  :root[data-scale] :is(.checks-start .page-title, .px-heading) .btn {
+    min-height: 38px;
+    padding-inline: 10px;
+    gap: 6px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 395px) {
+  :root[data-scale] :is(.checks-start .page-title, .px-heading) .btn {
+    min-height: 35px;
+    padding-inline: 8px;
+    font-size: 12.5px;
+  }
+}
+
+.px-country {
+  width: 18px;
+  height: 13px;
+  flex-shrink: 0;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.px-details strong {
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 500;
+  min-width: 0;
+}
+.section-empty .btn {
+  margin-top: 7px;
+}
+:root[data-scale] [data-slot='dialog-content']:has(.px-import) {
+  --form-width: 624px;
+}
+:root[data-scale] [data-slot='dialog-content']:has(.px-line) {
+  gap: 16px;
+}
+:root[data-scale] .px-controls .search {
+  height: 40px;
+  font-size: 14px;
+}
+:root[data-scale] .px-controls .search > svg {
+  width: 16px;
+  height: 16px;
+}
+:root[data-scale] .px-controls small {
+  font-size: 12px;
+}
+:root[data-scale] .px-grid td {
+  font-weight: 400;
+}
+@container (min-width:901px) {
+  :root[data-scale] .px-grid :is(th, td) {
+    padding-inline: clamp(10px, 1.12vw, 20px);
+  }
+}
+:root[data-scale] .px-import .btn {
+  font-size: 13px;
+  min-height: 32px;
+  gap: 6px;
+  padding-inline: 9px;
+}
+:root[data-scale] .px-heading .title-actions {
+  gap: 10px;
+}
+:root[data-scale] .px-heading .btn:not(.primary) {
+  min-height: 40px;
+  font-size: 14px;
+  gap: 8px;
+  padding-inline: 15px;
+  font-weight: 480;
+}
+:root[data-scale] .px-heading .btn:not(.primary),
+:root[data-scale] .px-controls .btn {
+  background: var(--surface);
+}
+:root[data-scale] :is(.px-heading, .px-controls) .btn:not(.primary):hover {
+  background: var(--hover);
+}
+.px-route-actions {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+:root[data-scale] .px-route-actions .btn {
+  padding-inline: 10px;
+  font-size: 13px;
+  min-height: 35px;
+}
+.px-route-actions .btn:last-child:not(:first-child) {
+  margin-left: auto;
+}
+[data-slot='dialog-content']:has(.px-details) [data-slot='dialog-title'] {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+@media (max-width: 725px) {
+  :root[data-scale] .px-heading .title-actions {
+    gap: 6px;
+  }
+  :root[data-scale] .px-heading .btn:not(.primary) {
+    padding-inline: 10px;
+    font-size: 13px;
+    min-height: 37px;
+    gap: 6px;
+  }
+  :root[data-scale] .px-heading .btn svg {
+    width: 18px;
+    height: 18px;
+  }
+  :root[data-scale] .px-controls .btn {
+    font-size: 13px;
+    min-height: 35px;
+  }
+}
+@media (max-width: 395px) {
+  :root[data-scale] .px-heading .btn:not(.primary) {
+    font-size: 12.5px;
+    min-height: 35px;
+    padding-inline: 8px;
+  }
+  :root[data-scale] .checks-start .page-title .square {
+    width: 30px;
+    height: 30px;
   }
 }

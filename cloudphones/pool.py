@@ -49,18 +49,29 @@ def endpoint(proxy):
     return proxy["type"], proxy["server"].lower(), proxy["server_port"]
 
 
+def parse_address(line, kind):
+    try:
+        p = proxies.parse(line.strip(), kind)
+    except ValueError:
+        raise UserError("Проверьте формат адреса") from None
+    labels = p["server"].split(".")
+    if any(not s or len(s) > 63 or s.startswith("-") or s.endswith("-") for s in labels):
+        raise UserError("Проверьте доменное имя")
+    if all(s.isdigit() for s in labels) and (len(labels) != 4 or any(len(s) > 3 or int(s) > 255 for s in labels)):
+        raise UserError("Проверьте IP-адрес")
+    return p
+
+
 def add(text, kind, preview=False):
-    lines = [x.strip() for x in str(text).splitlines() if x.strip()]
+    lines = [(n, x) for n, x in enumerate(str(text).splitlines(), 1) if x.strip()]
     if not 0 < len(lines) <= 500:
         raise UserError("Вставь от 1 до 500 строк, по одному прокси в строке")
     new = []
-    for number, row in enumerate(lines, 1):
+    for number, row in lines:
         try:
-            new.append(proxies.parse(row, kind))
+            new.append(parse_address(row, kind))
         except UserError as e:
             raise UserError(f"Строка {number}: {e}")
-        except ValueError:
-            raise UserError(f"Строка {number}: проверьте формат адреса") from None
     with guard:
         items = load()
         known, added = {endpoint(x["proxy"]) for x in items}, 0
@@ -89,15 +100,31 @@ def connections():
     return used
 
 
+def describe(p, seen):
+    """Public fields for list, connection preview and current phone. No credentials."""
+    return {"proxy": proxies.short(p), "country": proxies.country_of(p),
+            "host": p["server"], "port": p["server_port"], "auth": bool(p.get("username")),
+            "type": "http" if p["type"] == "http" else "socks5", "seen": seen}
+
+
+def current(port):
+    p = proxies.saved(port)
+    if not p:
+        return None
+    # A phone may have its own credentials at a shared address.
+    item = next((x for x in load() if same(p) == same(x["proxy"])), {})
+    return describe(p, proxies.last_check(port)) | {
+        "id": item.get("id"), "title": item.get("title"), "rotation": item.get("rotation"),
+        "region": proxies.country_of(p) or item.get("region")}
+
+
 def listing():
     used = connections()
     result = []
     for item in load():
         p = item["proxy"]
         linked = used.get(endpoint(p), [])
-        result.append({"id": item["id"], "proxy": proxies.short(p), "country": proxies.country_of(p),
-                       "host": p["server"], "port": p["server_port"], "auth": bool(p.get("username")),
-                       "type": "http" if p["type"] == "http" else "socks5", "seen": item["seen"],
+        result.append({**describe(p, item["seen"]), "id": item["id"],
                        "title": item.get("title", ""), "region": item.get("region", ""),
                        "rotation": item.get("rotation", False), "phones": [name for name, _, _ in linked]})
     return result
@@ -113,7 +140,7 @@ def save_profile(data, create_lock, available):
         raise UserError("Страна должна быть указана двумя буквами")
     if not proxies.HOST.fullmatch(host) or not re.fullmatch("[0-9]{1,5}", port):
         raise UserError("Укажите IP или домен без протокола и порта")
-    new = proxies.parse(f"{host}:{port}", data["type"])
+    new = parse_address(f"{host}:{port}", data["type"])
     old = get(key)["proxy"] if key else None
     login, password = data.get("login", ""), data.get("password", "")
     if password and not login:

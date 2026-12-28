@@ -750,7 +750,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, frame, "image/jpeg")
             return self.reply(200, adb(m[1], "exec-out", "screencap", "-p", timeout=20), "image/png")
         if what == "proxy":
-            return self.reply(200, proxies.full(proxies.saved(find(name)["port"])))
+            port = find(name)["port"]
+            if url.query == "summary":
+                return self.reply(200, {"connection": pool.current(port)})
+            return self.reply(200, proxies.full(proxies.saved(port)))
         if what == "video":
             return self.reply(200, video(name), "video/mp4")
         if what == "log.zip":
@@ -910,6 +913,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"ok": True})
         if self.path == "/api/pool":
             self.need("proxy")
+            if "probe" in body:
+                address = str(body["probe"])
+                if len(address) > 700 or len(address.splitlines()) != 1:
+                    raise UserError("Введите один адрес прокси")
+                candidate = pool.parse_address(address, body.get("type"))
+                seen = proxies.check_direct(candidate)
+                self.record("проверил прокси без назначения")
+                if not seen:
+                    raise UserError("Прокси не отвечает. Подключение телефона сохранено без изменений")
+                return self.reply(200, pool.describe(candidate, seen))
             if "preview" in body:
                 return self.reply(200, pool.add(body["preview"], body.get("type"), preview=True))
             if "save" in body:

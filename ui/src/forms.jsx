@@ -1,23 +1,19 @@
 import { ClipboardPaste, HardDrive, Layers3, ShieldCheck } from 'lucide-react'
 import { Upload, Input, useData, validApk } from './resources'
+import { types } from './proxy'
 import { Results } from './operations'
 import { useRef, useState } from 'react'
-import { AudioLines, Copy, Cpu, ExternalLink, Eye, EyeOff, PanelTop, RefreshCw, Trash2 } from './icons'
+import { AudioLines, Copy, Cpu, ExternalLink, Eye, EyeOff, PanelTop } from './icons'
 import { Button } from './ui/button'
 import { Choice, Field, IconButton, Message, Modal, Segment, Toggle } from './controls'
 import { api, command, notifyError, sendFile, streamModes } from './api'
 
 const versions = ['12', '13', '14', '15', '16']
 const androidOptions = versions.map((v) => [v, 'Android ' + v])
-const types = [
-  ['socks5', 'SOCKS5'],
-  ['http', 'HTTP'],
-]
 const noFilter = { version: 'all', route: 'all', sort: 'default' }
 export { noFilter }
 const labels = {
   create: ['Новый телефон', 'Создать'],
-  proxy: ['Настройка прокси', 'Сохранить и проверить'],
   filters: ['Фильтры и сортировка', 'Применить'],
   settings: ['Настройки', 'Сохранить'],
   text: ['Ввод текста', 'Ввести'],
@@ -25,20 +21,16 @@ const labels = {
   apk: ['Установка APK', 'Установить'],
   delete: ['Удалить телефон?', 'Удалить'],
   reset: ['Сбросить телефон?', 'Сбросить'],
-  direct: ['Убрать прокси?', 'Убрать прокси'],
   clear: ['Очистить журнал?', 'Очистить'],
   code: ['Регистрация Google', 'Получить код'],
 }
 const busyNames = {
   create: 'Запуск Android. Первая загрузка образа может занять несколько минут.',
   apk: 'Устанавливаем приложение…',
-  proxy: 'Настраиваем подключение…',
-  check: 'Проверяем прокси…',
   reset: 'Пересоздаём телефон…',
 }
 const doneNames = {
   create: 'Телефон создан. Загрузка Android займёт около минуты.',
-  direct: 'Прокси убран',
   text: 'Текст передан',
   url: 'Ссылка открыта',
   apk: 'Приложение установлено',
@@ -65,13 +57,12 @@ export default function Form({
 }) {
   const kind = spec.kind
   const [packages, setPackages] = useState([])
-  const [name, setName] = useState(spec.phone?.name || phones[0]?.name || '')
-  const phone = phones.find((p) => p.name === name)
+  const name = spec.phone?.name
   const creating = kind === 'create'
   const [server, serverError] = useData(creating ? 'server' : null)
   const [templates, templateError] = useData(creating ? 'templates' : null)
   const [screens, screenError] = useData(creating ? 'screens' : null)
-  const [pool, poolError] = useData((creating || kind === 'proxy') && can('proxy') ? 'pool' : null)
+  const [pool, poolError] = useData(creating && can('proxy') ? 'pool' : null)
   const [count, setCount] = useState(1),
     [template, setTemplate] = useState((creating && spec.pick) || 'none'),
     [screen, setScreen] = useState('basic')
@@ -83,14 +74,13 @@ export default function Form({
     [google, setGoogle] = useState(false),
     [root, setRoot] = useState(false)
   const [proxy, setProxy] = useState(''),
-    [type, setType] = useState(phone?.proxy?.startsWith('HTTP ') ? 'http' : 'socks5')
+    [type, setType] = useState('socks5')
   const [show, setShow] = useState(false),
     [busy, setBusy] = useState(''),
     [error, setError] = useState(''),
     [code, setCode] = useState('')
   const [prefs, setPrefs] = useState(preferences),
     [filter, setFilter] = useState(filters)
-  const [remove, setRemove] = useState(false)
   const textInput = useRef(null)
   async function pasteFromComputer() {
     const input = textInput.current
@@ -109,9 +99,9 @@ export default function Form({
       input.focus()
     }
   }
-  const action = remove ? 'direct' : kind
+  const action = kind
   const [title, ok] = labels[action]
-  const destructive = ['direct', 'delete', 'reset', 'clear'].includes(action)
+  const destructive = ['delete', 'reset', 'clear'].includes(action)
   const changeAndroid = (v) => {
     setAndroid(v)
     if (!server?.google?.includes(v)) setGoogle(false)
@@ -121,10 +111,10 @@ export default function Form({
     onClose()
     if (text) notify(text)
   }
-  async function submit(e, check = false) {
+  async function submit(e) {
     e.preventDefault()
     if (busy) return
-    const values = check ? {} : Object.fromEntries(new FormData(e.currentTarget))
+    const values = Object.fromEntries(new FormData(e.currentTarget))
     if (action === 'filters') {
       setFilters(filter)
       onClose()
@@ -135,7 +125,7 @@ export default function Form({
       finish(doneNames.settings)
       return
     }
-    const op = check ? 'check' : action
+    const op = action
     setBusy(op)
     setError('')
     try {
@@ -174,11 +164,6 @@ export default function Form({
           if (count > 1) setResults([...outcomes])
         }
         if (count > 1) return
-      } else if (op === 'proxy' && poolId !== 'manual') {
-        result = await command(name, 'pool', { id: poolId, country: values.country })
-      } else if (op === 'proxy' || op === 'direct') {
-        if (op === 'proxy' && !proxy.trim()) throw new Error('Введите адрес прокси.')
-        result = await command(name, 'proxy', { type, proxy: op === 'direct' ? '' : proxy.trim() })
       } else if (op === 'clear') {
         await api('events', { action: 'clear' })
       } else if (op === 'apk') {
@@ -232,27 +217,20 @@ export default function Form({
             options={[
               ['manual', 'Вручную или без прокси'],
               ...(creating ? [['free', 'Каждому свой свободный · ' + free.length]] : []),
-              ...pool.map((x) => [x.id, x.proxy + ' · ' + (x.phones.length ? 'занят' : 'свободен')]),
+              ...pool.map((x) => [
+                x.id,
+                [x.title, x.proxy].filter(Boolean).join(' · ') +
+                  ' · ' +
+                  (x.phones.length ? 'занят' : 'свободен'),
+              ]),
             ]}
           />
         </div>
       )}
-      {pool?.find((x) => x.id === poolId)?.country && !creating && (
-        <Input
-          name="country"
-          label="Страна"
-          maxLength={2}
-          defaultValue={pool.find((x) => x.id === poolId).country}
-        />
-      )}
       {poolId === 'manual' && (
         <>
           <Choice label="Протокол" name="type" options={types} value={type} onChange={setType} />
-          <Field
-            label={kind === 'create' ? 'Прокси · необязательно' : 'Адрес прокси'}
-            id="proxy-value"
-            className="col-span-full"
-          >
+          <Field label="Прокси · необязательно" id="proxy-value" className="col-span-full">
             <div className="control row !pr-1">
               <input
                 id="proxy-value"
@@ -392,69 +370,6 @@ export default function Form({
                       серверу и другим телефонам.
                     </p>
                   )}
-                </div>
-              )}
-            </>
-          )}
-          {action === 'proxy' && (
-            <>
-              {spec.pick ? (
-                <Choice
-                  label="Телефон"
-                  name="phone"
-                  options={phones.map((p) => [p.name, p.name])}
-                  value={name}
-                  onChange={(n) => {
-                    setName(n)
-                    setProxy('')
-                    setShow(false)
-                    setPool('manual')
-                    setType(phones.find((p) => p.name === n)?.proxy?.startsWith('HTTP ') ? 'http' : 'socks5')
-                    setError('')
-                  }}
-                />
-              ) : null}
-              <div className="note grid gap-1">
-                <strong className="truncate">{name}</strong>
-                <span className="break-all">{phone?.proxy || 'Без прокси · прямое подключение'}</span>
-              </div>
-              {proxyFields}
-              {phone?.proxy && (
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    title="Заполнить форму текущими реквизитами, пароль останется скрыт"
-                    onClick={async () => {
-                      setBusy('load')
-                      try {
-                        const current = await api('phones/' + encodeURIComponent(name) + '/proxy')
-                        setShow(false)
-                        setPool('manual')
-                        setProxy(current.line)
-                        setType(current.type)
-                        setError('')
-                      } catch (e) {
-                        setError(e.message)
-                      } finally {
-                        setBusy('')
-                      }
-                    }}
-                  >
-                    Изменить текущий
-                  </Button>
-                  <Button icon={RefreshCw} onClick={(e) => submit(e, true)}>
-                    Проверить текущий
-                  </Button>
-                  <Button
-                    className="text-destructive"
-                    variant="ghost"
-                    icon={Trash2}
-                    onClick={() => {
-                      setRemove(true)
-                      setError('')
-                    }}
-                  >
-                    Убрать прокси
-                  </Button>
                 </div>
               )}
             </>
@@ -612,11 +527,6 @@ export default function Form({
                 </>
               )}
             </div>
-          )}
-          {action === 'direct' && (
-            <p>
-              Телефон <b>{name}</b> будет выходить в сеть напрямую с IP сервера.
-            </p>
           )}
           {action === 'clear' && <p>Все записи журнала будут удалены. Телефоны и их настройки сохранятся.</p>}
           {action === 'reset' && (

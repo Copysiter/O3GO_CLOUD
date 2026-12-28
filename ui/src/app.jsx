@@ -5,6 +5,7 @@ import { Button } from './ui/button'
 import { IconButton, Toast } from './controls'
 import { Devices, Empty } from './dashboard'
 import { Proxies } from './proxy'
+import { PhoneProxy } from './phone-proxy'
 import { Knowledge } from './knowledge'
 import { Events } from './events'
 import Form, { noFilter } from './forms'
@@ -297,7 +298,10 @@ function App({ me }) {
         />
       )}
       {custom && <Operations key={spec.kind} {...common} spec={spec} onClose={() => setSpec(null)} />}
-      {spec && !custom && (
+      {spec?.kind === 'proxy' && (
+        <PhoneProxy phone={spec.phone} refresh={refresh} notify={notify} onClose={() => setSpec(null)} />
+      )}
+      {spec && !custom && spec.kind !== 'proxy' && (
         <Form
           spec={spec}
           can={can}

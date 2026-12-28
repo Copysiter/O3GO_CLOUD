@@ -115,13 +115,77 @@ async function run() {
     await text("demo-root");
     await click("Устройства");
     await text("demo-google");
+    await click("Проверки");
+    await text("Проверок пока нет");
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({ width, height: 840 });
+      const box = page.locator(".section-empty");
+      const shape = await box.evaluate((el) => [
+        Math.round(el.clientHeight + 2),
+        el.querySelector("svg").clientWidth,
+        getComputedStyle(el.querySelector("h2")).fontSize,
+        getComputedStyle(el.querySelector("p")).fontSize,
+      ]);
+      assert.deepEqual(shape, [width === 1440 ? 309 : 252, 32, "18px", "16px"]);
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+    }
+    await page.setViewportSize({ width: 1366, height: 840 });
+    await click("Телефоны");
+    const phoneProxy = async () =>
+      (await get("phones")).find((p) => p.name === "demo-root").proxy;
+    await click("Прокси · demo-root");
+    await pick("Подключение", "Ввести строку прокси…");
+    await page
+      .locator("#proxy-value")
+      .fill("192.0.2.27:1080:user_c_DE:testpass");
+    await click("Проверить");
+    await page.locator(".px-details").getByText("203.0.113.7").waitFor();
+    assert.ok(!(await phoneProxy()));
+    await screenshot("route-test");
+    await save();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.equal(await phoneProxy(), "SOCKS5 192.0.2.27:1080");
+    const summary = await get("phones/demo-root/proxy?summary");
+    assert.equal(summary.connection.country, "DE");
+    assert.doesNotMatch(JSON.stringify(summary), /user_c_DE|testpass/);
+    await click("Прокси · demo-root");
+    await click("Сменить страну");
+    await pick("Новая страна", "Япония");
+    await click("Применить");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.equal(
+      (await get("phones/demo-root/proxy?summary")).connection.country,
+      "JP",
+    );
+    await click("Прокси · demo-root");
+    await pick("Подключение", "Без прокси · IP сервера");
+    await click("Убрать прокси");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.ok(!(await phoneProxy()));
     await click("Прокси");
+    await text("Пока нет прокси");
     await click("Свободные");
     await click("Импорт");
+    assert.equal((await page.getByRole("dialog").boundingBox()).width, 624);
+    await click("Пример");
+    await text("Новых — 2 · повторов — 1");
+    await page.locator("#lines").fill("203.0.113.31:4000\n\n999.0.113.32:4000");
+    await page.getByText("Строка 3:").waitFor();
+    assert.ok(await role("button", "Добавить").isDisabled());
+    assert.equal((await get("pool")).length, 0);
     await page.locator("#lines").fill("203.0.113.31:4000\n203.0.113.32:4000");
     await text("Новых — 2 · повторов — 0");
     await click("Добавить");
     await page.getByText("203.0.113.31:4000").first().waitFor();
+    await page.getByLabel("Поиск прокси").fill("203.0.113.31");
+    await text("Проверить найденные");
+    await click("Проверить");
+    await text("Прокси работает · 203.0.113.7");
+    await click("Очистить поиск");
     await click("Проверить все");
     await page.getByText("Проверено 2 · Ошибок 0").waitFor();
     await click("Телефоны");
@@ -221,6 +285,15 @@ async function run() {
     await field("host", "proxy.example.org");
     await click("Добавить");
     await text("Берлин");
+    await page
+      .locator(".px-link")
+      .filter({ hasText: "Берлин" })
+      .first()
+      .click();
+    await text("Нет назначений");
+    await page.getByText("Показать строку").click();
+    await text("socks5://proxy.example.org:1080");
+    await click("Готово");
     await click("Действия с прокси Берлин");
     await role("menuitem", "Изменить прокси").click();
     await field("title", "Берлин QA");
