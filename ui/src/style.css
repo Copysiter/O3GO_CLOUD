@@ -364,12 +364,34 @@
     background: var(--screen);
   }
   .preview.off {
+    gap: 0.72rem;
+    font-weight: 440;
+    overflow-wrap: anywhere;
     background-image: radial-gradient(
       circle,
       color-mix(in srgb, var(--edge) 62%, transparent) 0.8px,
       transparent 1px
     );
     background-size: 11px 11px;
+  }
+  .power-disk {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    background: var(--active);
+    color: var(--fg);
+    border-radius: 50%;
+    transition: background-color .15s, color .15s;
+  }
+  .power-disk svg.lucide {
+    width: 1.28rem;
+    height: 1.28rem;
+    stroke-width: 1.65;
+  }
+  .preview.off:enabled:is(:hover, :focus-visible) .power-disk {
+    background: var(--contrast);
+    color: var(--on-contrast);
   }
   .preview img {
     @apply absolute inset-0 size-full object-contain;
@@ -1016,13 +1038,18 @@
     font-size: 14px;
     background-size: 12px 12px;
   }
-  .preview.off > span {
-    background: var(--active);
+  .power-disk {
     width: 50px;
     height: 50px;
   }
-  .preview.off:hover > span {
-    background: var(--meter);
+  @media (max-width: 500px) {
+    .preview.off {
+      font-size: 13px;
+    }
+    .power-disk {
+      width: 44px;
+      height: 44px;
+    }
   }
   .table-wrap {
     border-color: var(--quiet);

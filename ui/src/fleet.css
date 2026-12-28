@@ -69,6 +69,48 @@
   color: var(--danger);
 }
 
+.device-detail {
+  display: flex;
+  align-items: center;
+  min-height: 2.06rem;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-inline: 2px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.device-detail button {
+  gap: 7px;
+  min-width: 0;
+}
+.device-detail button:hover {
+  color: var(--fg);
+}
+.device-detail .group-mark {
+  width: 6px;
+  height: 6px;
+  margin: 0;
+}
+.device-detail svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+@media (max-height: 810px), (max-width: 610px) {
+  .device-detail {
+    min-height: 32px;
+  }
+}
+@media (max-width: 610px) {
+  .device-detail {
+    gap: 5px;
+    font-size: 11px;
+  }
+  .device-detail svg.lucide {
+    width: 13px;
+    height: 13px;
+  }
+}
+
 .workspace .bulk {
   position: sticky;
   bottom: max(20px, env(safe-area-inset-bottom));

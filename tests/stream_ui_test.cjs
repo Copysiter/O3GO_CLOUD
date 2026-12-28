@@ -45,7 +45,8 @@ async function main() {
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=",
       "base64",
     );
-    let snapshots = 0,
+    let thumbs = 0,
+      snapshots = 0,
       releaseSnapshot;
     await context.route("http://127.0.0.1:8000/**", (route) =>
       route.fulfill({
@@ -110,6 +111,7 @@ async function main() {
         const format = new URL(route.request().url()).searchParams.get(
           "format",
         );
+        if (format === "thumb") thumbs++;
         if (format === "thumb" || format === "png")
           return route.fulfill({ contentType: "image/png", body: png });
         assert.equal(format, "jpeg");
@@ -254,6 +256,58 @@ async function main() {
     assert.ok(snapshots > 2, "Snapshot mode must work after video closes");
     await click("Закрыть");
     await page.waitForSelector(".preview img:visible");
+    const toggleTiles = async () => {
+      await click("Настройки");
+      await page
+        .getByRole("switch", { name: "Обновлять превью телефонов" })
+        .click();
+      await click("Сохранить");
+    };
+    const size = () =>
+      page
+        .locator(".preview")
+        .first()
+        .evaluate((el) => [el.offsetWidth, el.offsetHeight]);
+    const liveSize = await size();
+    await toggleTiles();
+    await page.waitForSelector(".preview.off .power-disk");
+    assert.deepEqual(await size(), liveSize);
+    await page.waitForFunction(() => window.liveImageURLs.size === 0);
+    const before = thumbs;
+    Object.assign(phones[0], { group: "Стенд", idle: 5, root: true });
+    phones.push({
+      name: "test-2",
+      state: "exited",
+      android: "13",
+      wanted: false,
+    });
+    await page.reload();
+    await page.getByRole("button", { name: "Открыть test-1" }).waitFor();
+    assert.equal(
+      await page.locator(".preview.off").first().innerText(),
+      "Открыть экран",
+    );
+    assert.equal(
+      await page.locator(".preview img, .preview .hover-open").count(),
+      0,
+    );
+    assert.equal(await page.locator(".preview.off .power-disk").count(), 2);
+    assert.equal(await page.locator(".device-detail svg").count(), 2);
+    assert.equal(
+      await page.locator(".preview.off").last().innerText(),
+      "Включить",
+    );
+    await click("Показать группу Стенд");
+    await page.waitForFunction(
+      () => document.querySelectorAll(".phone-card").length === 1,
+    );
+    await click("Открыть test-1");
+    await page.locator(".viewer-keys").waitFor();
+    await click("Закрыть");
+    assert.equal(thumbs, before);
+    await toggleTiles();
+    await page.waitForSelector(".preview img:visible");
+    assert.ok(thumbs > before);
     await click("Список");
     await page.waitForFunction(() => window.liveImageURLs.size === 0);
     assert.deepEqual(errors, []);

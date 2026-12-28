@@ -1,5 +1,8 @@
 import {
   Archive,
+  Clock,
+  LockKeyhole,
+  ShieldCheck,
   Settings,
   Globe,
   Plus,
@@ -33,7 +36,7 @@ import {
   X,
 } from './icons'
 import { Bulk, SelectAll } from './bulk'
-import { Flag } from './flag'
+import { Flag, flagCodes, regions } from './flag'
 import { Checkbox } from './ui/checkbox'
 import {
   DropdownMenu,
@@ -228,22 +231,34 @@ function Operations({ p, actions: a }) {
     </DropdownMenu>
   )
 }
-function ProxyButton({ p, actions }) {
+function ProxyButton({ p, actions, compact = false }) {
+  const country = p.seen?.country
+  const label = !p.proxy ? 'Без прокси' : compact && flagCodes.has(country) ? regions.of(country) : p.proxy
+  const title = p.proxy ? p.proxy + ' · ' + checkStatus(p.seen) : 'Настроить прокси'
+  const content = (
+    <>
+      {p.proxy ? (
+        <Flag code={country} fallback={<Shield className="!size-3.5 text-good" />} />
+      ) : (
+        <Globe className="!size-3.5" />
+      )}
+      <span className="truncate">{label}</span>
+    </>
+  )
   if (!actions.can('proxy') || actions.busy.has(p.name))
-    return <span className="truncate">{p.proxy || 'Без прокси'}</span>
+    return (
+      <span className="row !gap-1.5 truncate" title={title}>
+        {content}
+      </span>
+    )
   return (
     <button
       className="row !gap-1.5 hover:text-blue truncate"
       onClick={() => actions.form('proxy', p)}
       aria-label={'Прокси · ' + p.name}
-      title={p.proxy ? p.proxy + ' · ' + checkStatus(p.seen) : 'Настроить прокси'}
+      title={title}
     >
-      {p.proxy ? (
-        <Flag code={p.seen?.country} fallback={<Shield className="!size-3.5 text-good" />} />
-      ) : (
-        <Globe className="!size-3.5" />
-      )}
-      <span className="truncate">{p.proxy || 'Без прокси'}</span>
+      {content}
     </button>
   )
 }
@@ -260,10 +275,46 @@ function stateText(p) {
             ? 'Загрузка Android'
             : stateName[p.state] || p.state
 }
-function Card({ p, actions: a, paused }) {
+function CardDetail({ p, detail, groupColor, showGroup }) {
+  return (
+    <div className="device-detail" title={detail}>
+      {p.problem ? (
+        <span className="truncate text-destructive">{p.problem}</span>
+      ) : p.group ? (
+        <button className="row" onClick={() => showGroup(p.group)} aria-label={'Показать группу ' + p.group}>
+          <i className="group-mark" style={{ background: groupColor }} />
+          <span className="truncate">{p.group}</span>
+        </button>
+      ) : (
+        <span className="truncate">Без группы</span>
+      )}
+      <span className="flex-1" />
+      {p.lease && (
+        <span title={'Бронь API · ' + p.lease.key}>
+          <LockKeyhole aria-label="Бронь API" />
+        </span>
+      )}
+      {!!p.idle && (
+        <span title={'Автовыключение через ' + p.idle + ' мин'}>
+          <Clock aria-label="Автовыключение" />
+        </span>
+      )}
+      {p.root && (
+        <span title="Включён Root (Magisk)">
+          <ShieldCheck aria-label="Root" />
+        </span>
+      )}
+    </div>
+  )
+}
+function Card({ p, actions: a, paused, tiles, groupColor, showGroup }) {
   const active = p.state === 'running',
     working = a.busy.has(p.name)
   const selected = a.names.includes(p.name)
+  const pending = working || (!active && p.wanted) || (active && p.ready === false)
+  const disabled = working || (!active && !a.selecting && (p.wanted || !a.can('control')))
+  const label =
+    pending || (!active && !a.can('control')) ? stateText(p) : active ? 'Открыть экран' : 'Включить'
   const select = () => {
     if (working) return
     if (a.selecting) a.toggle(p.name)
@@ -272,7 +323,7 @@ function Card({ p, actions: a, paused }) {
   }
   const detail =
     p.problem ||
-    (working || (p.wanted && !active) || (p.ready === false && active)
+    (pending
       ? stateText(p)
       : [
           p.group,
@@ -304,28 +355,33 @@ function Card({ p, actions: a, paused }) {
         </button>
         {working ? <LoaderCircle className="mr-1 animate-spin" /> : <Operations p={p} actions={a} />}
       </div>
-      {active ? (
+      {active && tiles ? (
         <Preview p={p} paused={paused} onOpen={select} />
       ) : (
         <button
-          className="preview off gap-3"
-          disabled={working || (!a.selecting && (p.wanted || !a.can('control')))}
+          className="preview off"
+          disabled={disabled}
+          aria-label={active && !pending ? 'Открыть ' + p.name : undefined}
           onClick={select}
         >
-          <span className="grid size-11 place-items-center rounded-full bg-accent text-foreground">
-            <Power className="!size-5" />
+          <span className="power-disk">
+            {pending ? <LoaderCircle className="animate-spin" /> : active ? <Expand /> : <Power />}
           </span>
-          {working || p.wanted || !a.can('control') ? stateText(p) : 'Включить'}
+          {label}
         </button>
       )}
       <div className="row device-bottom h-[2.625rem] justify-between px-0.5 text-xs text-sub max-[500px]:text-[11px]">
         <span className="shrink-0">Android {p.android}</span>
-        <ProxyButton p={p} actions={a} />
+        <ProxyButton p={p} actions={a} compact={!tiles} />
       </div>
-      {detail && (
-        <div title={detail} className={'phone-summary' + (p.problem ? ' issue' : '')}>
-          {detail}
-        </div>
+      {!tiles ? (
+        <CardDetail {...{ p, detail, groupColor, showGroup }} />
+      ) : (
+        detail && (
+          <div title={detail} className={'phone-summary' + (p.problem ? ' issue' : '')}>
+            {detail}
+          </div>
+        )
       )}
     </article>
   )
@@ -438,6 +494,9 @@ export function Devices({
   query,
   setQuery,
   paused,
+  tiles,
+  groups,
+  showGroup,
 }) {
   const [names, setNames] = useState([])
   const [selecting, setSelecting] = useState(false)
@@ -580,7 +639,11 @@ export function Devices({
       ) : (
         <div className="fleet">
           {list.map((p) => (
-            <Card key={p.name} p={p} actions={actions} paused={paused} />
+            <Card
+              key={p.name}
+              {...{ p, actions, paused, tiles, showGroup }}
+              groupColor={groups.get(p.group)?.color}
+            />
           ))}
         </div>
       )}

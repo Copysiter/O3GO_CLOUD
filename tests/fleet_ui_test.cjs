@@ -63,7 +63,9 @@ async function run() {
     await page.goto(origin);
     await text("Вход в панель");
     const favicon = await page.locator('link[rel="icon"]').getAttribute("href");
-    assert.match(decodeURIComponent(favicon), /<rect width='36' height='36' rx='10' fill='#232730'/);
+    const mark = decodeURIComponent(favicon);
+    assert.doesNotMatch(mark, /<rect/);
+    assert.equal(mark.match(/<path /g)?.length, 2);
     await screenshot("login");
     await login("admin", secret);
     await text("demo-google");

@@ -13,7 +13,7 @@ import { Player } from './screen'
 import { api, command, notifyError, remember, pref } from './api'
 import { cn } from './ui/cn'
 
-import { Frame, allowed, pages } from './navigation'
+import { Frame, allowed, pages, phoneGroups } from './navigation'
 import { AuthGate, Accounts } from './auth'
 import { Archives } from './archives'
 import { Tools } from './tools'
@@ -132,9 +132,7 @@ function App({ me }) {
   useEffect(() => {
     document.title = pages[page][0] + ' · cloudephones'
   }, [page])
-  const groupNames = [
-    ...new Set([...savedGroups, ...(phones || []).map((phone) => phone.group).filter(Boolean)]),
-  ]
+  const groups = phoneGroups(phones || [], savedGroups)
   async function removeEmptyGroup() {
     try {
       await api('groups', { name: group, remove: true })
@@ -208,14 +206,13 @@ function App({ me }) {
         page={page}
         navigate={navigate}
         settings={() => form('settings')}
-        phones={phones || []}
+        groups={groups}
         group={group}
-        savedGroups={savedGroups}
         archiveCount={archiveCount}
         newGroup={can('settings') ? () => form('group') : null}
       >
         <datalist id="phone-groups">
-          {groupNames.map((name) => (
+          {[...groups.keys()].map((name) => (
             <option key={name} value={name} />
           ))}
         </datalist>
@@ -268,7 +265,10 @@ function App({ me }) {
                 remember('layout', v)
                 setLayout(v)
               }}
-              paused={!!current || !settings.tiles || !!error}
+              paused={!!current || !!error}
+              tiles={settings.tiles}
+              groups={groups}
+              showGroup={(name) => navigate('phones', name)}
             />
           )}
           {phones && page === 'events' && <Events key={events.length ? 'filled' : 'empty'} events={events} />}

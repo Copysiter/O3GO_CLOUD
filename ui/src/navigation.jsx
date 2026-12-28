@@ -86,18 +86,16 @@ const descriptions = { checks: 'Тестирование приложений', 
 const colors = ['#93b7f9', '#77cebf', '#f4c27e', '#c4a6ee', '#ed9999']
 export const allowed = (me, id) => !pages[id][2] || me.perms.includes(pages[id][2])
 
-export function Frame({
-  me,
-  page,
-  navigate,
-  settings,
-  phones,
-  group,
-  savedGroups,
-  newGroup,
-  archiveCount,
-  children,
-}) {
+export function phoneGroups(phones, savedGroups) {
+  const counts = new Map(savedGroups.map((name) => [name, 0]))
+  for (const phone of phones) {
+    if (phone.group) counts.set(phone.group, (counts.get(phone.group) || 0) + 1)
+  }
+  const groups = [...counts].sort(([a], [b]) => a.localeCompare(b, 'ru'))
+  return new Map(groups.map(([name, count], i) => [name, { count, color: colors[i % colors.length] }]))
+}
+
+export function Frame({ me, page, navigate, settings, groups, group, newGroup, archiveCount, children }) {
   const [fold, setFold] = useState(pref('sidebar', 'open') === 'closed')
   const [drawer, setDrawer] = useState(false)
   const [theme, setTheme] = useState(document.documentElement.classList.contains('dark') ? 'dark' : 'light')
@@ -141,11 +139,6 @@ export function Frame({
   const areas = menu.flatMap(([, items]) => items)
   const tabs = areas.find(({ tabs }) => tabs.includes(page))?.tabs || []
   const first = areas[0]?.tabs[0] || 'profile'
-  const counts = new Map(savedGroups.map((name) => [name, 0]))
-  for (const phone of phones) {
-    if (phone.group) counts.set(phone.group, (counts.get(phone.group) || 0) + 1)
-  }
-  const groups = [...counts].sort(([a], [b]) => a.localeCompare(b, 'ru'))
   const home = (className) => (
     <button
       className={className}
@@ -206,7 +199,7 @@ export function Frame({
                   />
                 )}
               </div>
-              {groups.map(([name, count], i) => (
+              {[...groups].map(([name, { count, color }]) => (
                 <button
                   key={name}
                   title={'Показать телефоны группы «' + name + '»'}
@@ -214,12 +207,12 @@ export function Frame({
                   aria-pressed={group === name}
                   onClick={() => go('phones', group === name ? '' : name)}
                 >
-                  <i className="group-mark" style={{ background: colors[i % colors.length] }} />
+                  <i className="group-mark" style={{ background: color }} />
                   <span className="truncate">{name}</span>
                   <small>{count}</small>
                 </button>
               ))}
-              {!groups.length && <span className="group-empty">Нет групп</span>}
+              {!groups.size && <span className="group-empty">Нет групп</span>}
             </div>
           )}
         </nav>
