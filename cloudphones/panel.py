@@ -78,9 +78,9 @@ class Forbidden(Exception):
 def server():
     google = [v for v in images.versions() if v in gapps.versions()]
     return {"x86": images.is_x86(), "versions": images.versions(), "google": google,
-            "home": {"next": home.next_pair(), "pairs": [
-                {"id": key, "dark": dark, "light": light, "title": f"{a} / {b}"}
-                for key, (dark, light, a, b) in home.PALETTE.items()]},
+            "home": {"next": home.next_color(), "colors": [
+                {"id": key, "hex": rgb, "title": title}
+                for key, (rgb, title) in home.PALETTE.items()]},
             "root": [v for v in images.versions() if v in magisk.VERSIONS]}
 
 
@@ -167,7 +167,7 @@ def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, 
             proxies.apply(port, proxy)
         try:
             if automatic:
-                background = home.next_pair()
+                background = home.next_color()
             launch(name, port, android, google, root, certs, image, view, background=background)
         except Exception:
             if not any(p["name"] == name for p in phones()):

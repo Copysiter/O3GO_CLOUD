@@ -60,7 +60,7 @@ const page = `<!doctype html>
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>cloudephones · Телефоны</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath d='M11 5h7l-6 26H5z' fill='%235b83e9'/%3E%3Cpath d='M20 5h12l-6 26H14z' fill='%23a3c4ff'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='10' fill='%23232730'/%3E%3Cpath d='M11 8h7l-6 20H5z' fill='%235b83e9'/%3E%3Cpath d='M20 8h10l-6 20H14z' fill='%23a3c4ff'/%3E%3C/svg%3E">
 <script>if(location.origin==="http://localhost:8200")location.replace("http://127.0.0.1:8200/");try{document.documentElement.classList.toggle("dark",localStorage.getItem("cp.theme")!=="light")}catch{}</script>
 <style>${fonts}${read('.build/style.css', 'utf8')}</style>
 </head>

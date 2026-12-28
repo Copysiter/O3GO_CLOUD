@@ -62,6 +62,8 @@ async function run() {
     page.on("pageerror", (err) => console.error(err.message));
     await page.goto(origin);
     await text("Вход в панель");
+    const favicon = await page.locator('link[rel="icon"]').getAttribute("href");
+    assert.match(decodeURIComponent(favicon), /<rect width='36' height='36' rx='10' fill='#232730'/);
     await screenshot("login");
     await login("admin", secret);
     await text("demo-google");
@@ -219,11 +221,13 @@ async function run() {
     await page.getByRole("switch", { name: "Однотонный фон" }).click();
     const swatches = page.locator(".home-colors button");
     assert.equal(await swatches.count(), 10);
-    await click("Бирюза / Мята");
+    assert.equal(await swatches.locator("span").first().evaluate((el) =>
+      getComputedStyle(el).backgroundImage), "none");
+    await click("Бирюза");
     assert.equal(await role("button", "По очереди").getAttribute("aria-pressed"), "false");
     await click("По очереди");
     assert.equal(await swatches.first().getAttribute("aria-pressed"), "true");
-    await click("Бирюза / Мята");
+    await click("Бирюза");
     await screenshot("create");
     await click("Создать");
     await text("Результаты создания");

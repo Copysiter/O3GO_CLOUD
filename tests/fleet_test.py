@@ -78,10 +78,15 @@ class FleetTests(unittest.TestCase):
             saved = templates.save("Color", "first", [])
             self.assertEqual(templates.get(saved["id"])["background"], "#a1c2f3")
 
-    def test_home_pairs_rotate_only_after_success(self):
-        pairs = list(home.PALETTE)
-        self.assertEqual(len(pairs), 10)
-        self.assertEqual(len({rgb for pair in home.PALETTE.values() for rgb in pair[:2]}), 20)
+    def test_home_colors_rotate_only_after_success(self):
+        colors = list(home.PALETTE)
+        self.assertEqual(len(colors), 10)
+        self.assertEqual(len({rgb for rgb, _ in home.PALETTE.values()}), 10)
+        for rgb, _ in home.PALETTE.values():
+            channels = [v / 255 for v in bytes.fromhex(rgb[1:])]
+            linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in channels]
+            luminance = sum(c * v for c, v in zip((.2126, .7152, .0722), linear))
+            self.assertGreaterEqual(1.05 / (luminance + .05), 4.5)
         with patch.object(panel.images, "versions", return_value=["13"]), \
                 patch.object(panel, "phones", return_value=[]), patch.object(panel, "launch") as launch, \
                 patch.object(proxies, "clear"), patch.object(panel.archives, "check_name"):
@@ -94,18 +99,18 @@ class FleetTests(unittest.TestCase):
             launch.side_effect = None
             self.assertEqual(create("teal"), "teal")
             self.assertIsNone(create(None))
-            for key in pairs + pairs[:1]:
+            for key in colors + colors[:1]:
                 self.assertEqual(panel.server()["home"]["next"], key)
                 self.assertEqual(create("auto"), key)
 
-    def test_home_pair_provisioning(self):
+    def test_home_preset_provisioning(self):
         (device.folder("first") / "home-color").write_text("teal")
         with patch.object(device, "adb") as adb:
             adb.side_effect = [b"Success", b"result=1", b"Success", home.ACTIVITY.encode(), b""]
             home.provision("first")
-            self.assertEqual(adb.call_args_list[1].args[-6:], ("--es", "light", "78b7aa", "--es", "rgb", "266d70"))
+            self.assertEqual(adb.call_args_list[1].args[-3:], ("--es", "rgb", "266d70"))
         with patch.object(templates, "FILE", self.root / "templates.json"):
-            saved = templates.save("Pair", "first", [])
+            saved = templates.save("Preset", "first", [])
             self.assertEqual(templates.get(saved["id"])["background"], "teal")
 
     def test_scoped_lease(self):

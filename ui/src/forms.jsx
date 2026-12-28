@@ -12,7 +12,7 @@ function Background({ value, onChange, palette, count }) {
   const [last, setLast] = useState('auto')
   const auto = value === 'auto'
   const selected = auto ? palette?.next : value
-  const pair = palette?.pairs.find((p) => p.id === selected)
+  const color = palette?.colors.find((p) => p.id === selected)
   return (
     <div className="grid gap-2">
       <Toggle
@@ -31,13 +31,13 @@ function Background({ value, onChange, palette, count }) {
               <Repeat2 size={15} /> По очереди
             </button>
             <span className="text-right text-xs text-sub" aria-live="polite">
-              {auto && count > 1 && 'Начнём с пары «'}
-              {pair?.title ?? value}
+              {auto && count > 1 && 'Первый фон — «'}
+              {color?.title ?? value}
               {auto && count > 1 && '»'}
             </span>
           </div>
           <div className="home-colors" role="group" aria-label="Цвет рабочего стола">
-            {palette.pairs.map(({ id, title, dark, light }) => (
+            {palette.colors.map(({ id, title, hex }) => (
               <button
                 type="button"
                 key={id}
@@ -46,13 +46,14 @@ function Background({ value, onChange, palette, count }) {
                 aria-pressed={selected === id}
                 onClick={() => onChange(id)}
               >
-                <span style={{ background: `linear-gradient(135deg, ${dark} 49.5%, ${light} 50.5%)` }} />
+                <span style={{ backgroundColor: hex }} />
               </button>
             ))}
           </div>
           <p className="helper">
-            {count > 1 && (auto ? 'У каждого телефона своя пара. ' : 'Одна пара для всей группы. ')}
-            {pair ? 'Оттенок меняется вместе с темой Android.' : 'Фиксированный цвет из шаблона.'}
+            {count > 1 && (auto ? 'У каждого телефона свой фон.' : 'Один фон для всей группы.')}
+            {count === 1 &&
+              (auto ? 'Каждый новый телефон получит следующий цвет.' : 'Цвет закреплён за телефоном.')}
           </p>
         </>
       )}

@@ -2,13 +2,10 @@ package app.cloudephones.home;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.SharedPreferences;
-import android.content.res.Configuration;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
@@ -45,22 +42,6 @@ public final class Home extends Activity {
         view.setEllipsize(TextUtils.TruncateAt.END);
     }
 
-    // Only the system apps bundled with Redroid get a themed glyph.
-    private int glyph(String pkg) {
-        switch (pkg) {
-            case "com.android.calendar": return R.drawable.calendardays;
-            case "com.android.camera2": return R.drawable.camera;
-            case "com.android.contacts": return R.drawable.userround;
-            case "com.android.deskclock": return R.drawable.clock;
-            case "com.android.gallery3d": return R.drawable.image;
-            case "com.android.settings": return R.drawable.settings;
-            case "com.android.documentsui": return R.drawable.folder;
-            case "com.android.quicksearchbox": return R.drawable.search;
-            case "org.chromium.webview_shell": return R.drawable.globe;
-            default: return 0;
-        }
-    }
-
     private int dockOrder(ResolveInfo info) {
         if ((info.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) == 0) return 0;
         switch (info.activityInfo.packageName) {
@@ -80,18 +61,7 @@ public final class Home extends Activity {
         tile.setContentDescription(name);
         tile.setFocusable(true);
         ImageView icon = new ImageView(this);
-        int glyph = glyph(pkg);
-        if (glyph != 0 && (info.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0) {
-            GradientDrawable disc = new GradientDrawable();
-            disc.setShape(GradientDrawable.OVAL);
-            disc.setColor(ink == Color.WHITE ? 0x24ffffff : 0x14000000);
-            icon.setBackground(disc);
-            icon.setImageResource(glyph);
-            icon.setColorFilter(ink);
-            icon.setPadding(dp(12), dp(12), dp(12), dp(12));
-        } else {
-            icon.setImageDrawable(info.loadIcon(pm));
-        }
+        icon.setImageDrawable(info.loadIcon(pm));
         tile.addView(icon, dp(48), dp(48));
         if (showName) {
             TextView title = new TextView(this);
@@ -115,11 +85,8 @@ public final class Home extends Activity {
     }
 
     private void render() {
-        SharedPreferences prefs = getSharedPreferences("home", 0);
-        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
-                == Configuration.UI_MODE_NIGHT_YES;
-        int dark = prefs.getInt("color", 0xff35465d);
-        int bg = night ? dark : prefs.getInt("light", dark);
+        int bg = getSharedPreferences("home", 0).getInt("color", 0xff35465d);
+        // All presets use white text. Preserve contrast for legacy custom HEX backgrounds.
         boolean light = Color.luminance(bg) > 0.18;
         ink = light ? Color.BLACK : Color.WHITE;
         Window window = getWindow();
