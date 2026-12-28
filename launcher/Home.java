@@ -6,6 +6,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
@@ -42,6 +43,33 @@ public final class Home extends Activity {
         view.setEllipsize(TextUtils.TruncateAt.END);
     }
 
+    // Only the system apps bundled with Redroid get a themed glyph.
+    private int glyph(String pkg) {
+        switch (pkg) {
+            case "com.android.calendar": return R.drawable.calendardays;
+            case "com.android.camera2": return R.drawable.camera;
+            case "com.android.contacts": return R.drawable.userround;
+            case "com.android.deskclock": return R.drawable.clock;
+            case "com.android.gallery3d": return R.drawable.image;
+            case "com.android.settings": return R.drawable.settings;
+            case "com.android.documentsui": return R.drawable.folder;
+            case "com.android.quicksearchbox": return R.drawable.search;
+            case "org.chromium.webview_shell": return R.drawable.globe;
+            default: return 0;
+        }
+    }
+
+    private int dockOrder(ResolveInfo info) {
+        if ((info.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) == 0) return 0;
+        switch (info.activityInfo.packageName) {
+            case "org.chromium.webview_shell": return 1;
+            case "com.android.documentsui": return 2;
+            case "com.android.gallery3d": return 3;
+            case "com.android.settings": return 4;
+            default: return 5;
+        }
+    }
+
     private View tile(ResolveInfo info, boolean showName) {
         PackageManager pm = getPackageManager();
         String pkg = info.activityInfo.packageName;
@@ -50,7 +78,18 @@ public final class Home extends Activity {
         tile.setContentDescription(name);
         tile.setFocusable(true);
         ImageView icon = new ImageView(this);
-        icon.setImageDrawable(info.loadIcon(pm));
+        int glyph = glyph(pkg);
+        if (glyph != 0 && (info.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0) {
+            GradientDrawable disc = new GradientDrawable();
+            disc.setShape(GradientDrawable.OVAL);
+            disc.setColor(ink == Color.WHITE ? 0x24ffffff : 0x14000000);
+            icon.setBackground(disc);
+            icon.setImageResource(glyph);
+            icon.setColorFilter(ink);
+            icon.setPadding(dp(12), dp(12), dp(12), dp(12));
+        } else {
+            icon.setImageDrawable(info.loadIcon(pm));
+        }
         tile.addView(icon, dp(48), dp(48));
         if (showName) {
             TextView title = new TextView(this);
@@ -124,7 +163,7 @@ public final class Home extends Activity {
             root.addView(new Space(this), new LinearLayout.LayoutParams(0, 0, 3));
             ImageButton all = new ImageButton(this);
             all.setContentDescription("All apps");
-            all.setImageResource(android.R.drawable.arrow_up_float);
+            all.setImageResource(R.drawable.chevronup);
             all.setColorFilter(ink);
             all.setBackgroundColor(Color.TRANSPARENT);
             all.setOnClickListener(v -> show(true));
@@ -157,9 +196,7 @@ public final class Home extends Activity {
         apps.addAll(pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0));
         apps.sort(new ResolveInfo.DisplayNameComparator(pm));
         // Keep installed apps ahead of the bundled system tools in the dock.
-        if (!drawer) apps.sort((a,b) -> Integer.compare(
-            a.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM,
-            b.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM));
+        if (!drawer) apps.sort((a,b) -> Integer.compare(dockOrder(a), dockOrder(b)));
         render();
     }
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
