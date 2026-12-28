@@ -1,0 +1,498 @@
+import { useState, useEffect, useRef } from 'react'
+import {
+  ArrowUpRight,
+  AudioLines,
+  ChevronLeft,
+  ChevronRight,
+  Home,
+  CornerDownLeft,
+  Delete,
+  Expand,
+  Ellipsis,
+  Globe2,
+  Grip,
+  Keyboard,
+  Link,
+  LoaderCircle,
+  MonitorOff,
+  Package,
+  Power,
+  RefreshCw,
+  Shield,
+  Smartphone,
+  Recent,
+  Back,
+} from './icons'
+import { Modal, IconButton, Segment } from './controls'
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuCheckboxItem,
+} from './ui/dropdown'
+import { Button } from './ui/button'
+import { command, streamModes, streamOrigin, streamURL } from './api'
+
+// Each visible card has at most one capture in flight. Thumbnails never queue
+// behind all the other phones, and the foreground snapshot needs no free slot.
+let activeThumbs = 0
+function useCapture(name, thumb, enabled = true) {
+  const host = useRef(null),
+    image = useRef(null)
+  const [phase, setPhase] = useState('waiting')
+  useEffect(() => {
+    if (!enabled) {
+      setPhase('waiting')
+      return
+    }
+    let disposed = false,
+      visible = !thumb,
+      request,
+      timer,
+      objectUrl
+    const node = image.current
+    const eligible = () => !disposed && visible && !document.hidden
+    function schedule(delay) {
+      clearTimeout(timer)
+      if (eligible()) timer = setTimeout(capture, delay)
+    }
+    async function capture() {
+      if (!eligible() || request) return
+      if (thumb && activeThumbs >= 2) {
+        schedule(200 + Math.random() * 180)
+        return
+      }
+      if (thumb) activeThumbs++
+      const controller = (request = new AbortController())
+      const start = performance.now()
+      const timeout = setTimeout(() => controller.abort(), 12500)
+      let delay = thumb ? 12000 : 0
+      try {
+        const res = await fetch(
+          '/api/phones/' + encodeURIComponent(name) + '/screen?format=' + (thumb ? 'thumb' : 'jpeg'),
+          { signal: controller.signal, cache: 'no-store' }
+        )
+        if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) throw Error()
+        const frame = await res.blob()
+        if (!eligible() || controller.signal.aborted) return
+        const url = URL.createObjectURL(frame),
+          prev = objectUrl
+        objectUrl = url
+        node.src = url
+        if (prev) URL.revokeObjectURL(prev)
+        await node.decode()
+        if (eligible()) setPhase('ready')
+        if (!thumb) delay = Math.max(0, 100 - (performance.now() - start))
+      } catch {
+        if (eligible()) {
+          setPhase('retry')
+          delay = thumb ? 3800 : 1000
+        }
+      } finally {
+        clearTimeout(timeout)
+        if (thumb) activeThumbs--
+        request = null
+        schedule(delay)
+      }
+    }
+    function sync() {
+      if (!eligible()) {
+        clearTimeout(timer)
+        request?.abort()
+      } else if (!request) schedule(0)
+    }
+    const observer = thumb
+      ? new IntersectionObserver(([entry]) => {
+          visible = entry.isIntersecting
+          sync()
+        })
+      : null
+    if (observer) observer.observe(host.current)
+    document.addEventListener('visibilitychange', sync)
+    sync()
+    return () => {
+      disposed = true
+      observer?.disconnect()
+      clearTimeout(timer)
+      request?.abort()
+      document.removeEventListener('visibilitychange', sync)
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+      node?.removeAttribute('src')
+    }
+  }, [name, thumb, enabled])
+  return { host, image, phase }
+}
+export function Preview({ p, paused, onOpen }) {
+  const { host, image, phase } = useCapture(p.name, true, !paused)
+  return (
+    <button ref={host} className="preview" onClick={onOpen} aria-label={'Открыть ' + p.name}>
+      <img alt="" ref={image} hidden={paused || phase !== 'ready'} draggable="false" />
+      {(paused || phase !== 'ready') && (
+        <>
+          <Smartphone className="!size-6" />
+          <span className="mt-2">
+            {paused ? 'Открыть экран' : phase === 'retry' ? 'Ожидание Android' : 'Подключение…'}
+          </span>
+        </>
+      )}
+      <span className="hover-open">
+        <Expand />
+      </span>
+    </button>
+  )
+}
+function Snapshot({ phone, send }) {
+  const { host, image, phase } = useCapture(phone.name, false)
+  const down = useRef(null)
+  function point(e) {
+    const img = image.current,
+      b = img.getBoundingClientRect()
+    const scale = Math.min(b.width / img.naturalWidth, b.height / img.naturalHeight)
+    const offset = (v, size, px) =>
+      Math.max(0, Math.min(px - 1, Math.round((v - (size - px * scale) / 2) / scale)))
+    return {
+      x: offset(e.clientX - b.left, b.width, img.naturalWidth),
+      y: offset(e.clientY - b.top, b.height, img.naturalHeight),
+    }
+  }
+  function press(e) {
+    if (!e.isPrimary || e.button !== 0 || phase !== 'ready') return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    down.current = { ...point(e), id: e.pointerId, t: performance.now() }
+  }
+  function release(e) {
+    const a = down.current
+    if (!a || e.pointerId !== a.id || phase !== 'ready') return
+    down.current = null
+    const b = point(e),
+      ms = Math.round(Math.max(50, Math.min(3000, performance.now() - a.t)))
+    if (Math.hypot(a.x - b.x, a.y - b.y) < 12 && ms < 400) send({ action: 'tap', x: a.x, y: a.y })
+    else send({ action: 'swipe', x1: a.x, x2: b.x, y1: a.y, y2: b.y, ms })
+  }
+  return (
+    <div id="viewer" className="device-screen" ref={host}>
+      <img
+        ref={image}
+        alt="Экран телефона"
+        id="screen"
+        className="cursor-crosshair"
+        draggable="false"
+        onPointerDown={press}
+        onPointerUp={release}
+        onPointerCancel={() => (down.current = null)}
+        onContextMenu={(e) => e.preventDefault()}
+        hidden={phase !== 'ready'}
+      />
+      {phase !== 'ready' && (
+        <div className="absolute inset-0 grid place-items-center text-sub">
+          {phase === 'retry' ? 'Ожидание Android…' : 'Получение снимка…'}
+        </div>
+      )}
+    </div>
+  )
+}
+function Video({ phone, mode, audio, onInfo }) {
+  const ref = useRef(null)
+  const [attempt, setAttempt] = useState(0),
+    [phase, setPhase] = useState('starting')
+  const src = streamURL(phone, mode, audio)
+  useEffect(() => {
+    setPhase('starting')
+    onInfo('')
+    let alive = true,
+      deadline
+    const frame = ref.current
+    const fail = () => {
+      if (alive) {
+        setPhase('error')
+        onInfo('')
+      }
+    }
+    function receive(e) {
+      if (
+        e.origin !== streamOrigin ||
+        e.source !== frame.contentWindow ||
+        e.data?.type !== 'cp-stream' ||
+        e.data.device !== '127.0.0.1:' + phone.port
+      )
+        return
+      clearTimeout(deadline)
+      if (e.data.state === 'connected') {
+        setPhase('ready')
+        onInfo(
+          [
+            String(e.data.codec || '')
+              .toUpperCase()
+              .replace(/^H26/, 'H.26'),
+            e.data.resolution?.replace('x', ' × '),
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        )
+      } else fail()
+    }
+    window.addEventListener('message', receive)
+    const controller = new AbortController()
+    deadline = setTimeout(fail, 14000)
+    // Docker can be running a few seconds before adbd becomes available.
+    // Retry transport discovery only, never a user input.
+    let retry
+    async function connect(attemptsLeft) {
+      try {
+        await command(phone.name, 'connect', {}, controller.signal)
+        if (alive) frame.src = src
+      } catch {
+        if (!alive) return
+        if (attemptsLeft > 0) retry = setTimeout(() => connect(attemptsLeft - 1), 950)
+        else fail()
+      }
+    }
+    connect(5)
+    return () => {
+      alive = false
+      controller.abort()
+      clearTimeout(deadline)
+      clearTimeout(retry)
+      window.removeEventListener('message', receive)
+      frame.src = 'about:blank'
+    }
+  }, [src, attempt, phone.port, phone.name, onInfo])
+  return (
+    <div className="device-screen">
+      <iframe
+        id="streamFrame"
+        title="Видеопоток телефона"
+        ref={ref}
+        allow="autoplay; fullscreen"
+        allowFullScreen
+      />
+      {phase !== 'ready' && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background text-center text-sub px-3 text-xs">
+          {phase === 'starting' ? (
+            <>
+              <LoaderCircle className="animate-spin" />
+              Подключение…
+            </>
+          ) : (
+            <>
+              <MonitorOff className="!size-6" />
+              <p>Нет видеопотока. Проверьте запуск Android и SSH-туннель или выберите «Снимок».</p>
+              <Button onClick={() => setAttempt((a) => a + 1)} icon={RefreshCw}>
+                Повторить
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+export function Player({ phone, phones, preferences, onSelect, onForm, onClose, onPower, initialMode }) {
+  const [mode, setMode] = useState(initialMode || preferences.mode),
+    [audio, setAudio] = useState(preferences.audio)
+  const [info, setInfo] = useState(''),
+    [error, setError] = useState(''),
+    [nonce, setNonce] = useState(0)
+  const list = phones.filter((p) => p.state === 'running')
+  const step = (i) => {
+    const idx = list.findIndex((p) => p.name === phone.name)
+    if (list.length > 1) {
+      setError('')
+      onSelect(list[(idx + i + list.length) % list.length])
+    }
+  }
+  useEffect(() => {
+    const key = (e) => {
+      if (document.querySelector('[data-slot=dialog-content]:not(.player)')) return
+      if (e.altKey && e.key === 'ArrowRight') step(1)
+      if (e.altKey && e.key === 'ArrowLeft') step(-1)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+  async function send({ action, ...body }) {
+    setError('')
+    try {
+      await command(phone.name, action, body)
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+  const keys = [
+    ['back', 'Назад', Back],
+    ['home', 'Домой', Home],
+    ['recent', 'Недавние', Recent],
+  ]
+  const actions = [
+    [Keyboard, 'Ввод текста', () => onForm('text', phone)],
+    [Link, 'Ссылка', () => onForm('url', phone)],
+    [Package, 'Файл APK', () => onForm('apk', phone)],
+    [Grip, 'Приложения', () => send({ action: 'apps' })],
+  ]
+  const width = phone.width || 720,
+    height = phone.height || 1520
+  const ProxyIcon = phone.proxy ? Shield : Globe2
+  const extra = (
+    <>
+      {list.length > 1 && (
+        <div className="row player-arrows">
+          <IconButton label="Предыдущий телефон" icon={ChevronLeft} onClick={() => step(-1)} />
+          <IconButton label="Следующий телефон" icon={ChevronRight} onClick={() => step(1)} />
+        </div>
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger className="square player-more" aria-label="Ещё действия" title="Ещё действия">
+          <Ellipsis />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" sideOffset={5} collisionPadding={8}>
+          {mode !== 'still' && (
+            <>
+              {info && (
+                <DropdownMenuLabel className="text-xs text-muted-foreground">{info}</DropdownMenuLabel>
+              )}
+              <DropdownMenuCheckboxItem checked={audio} onCheckedChange={setAudio}>
+                <AudioLines />
+                Звук
+              </DropdownMenuCheckboxItem>
+              <DropdownMenuItem onSelect={() => setNonce((n) => n + 1)}>
+                <RefreshCw />
+                Переподключить
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <a href={streamURL(phone, mode, audio)} target="_blank" rel="noopener noreferrer">
+                  <ArrowUpRight />
+                  Открыть отдельно
+                </a>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
+          {[
+            ['delete', 'Стереть', Delete],
+            ['enter', 'Ввод', CornerDownLeft],
+            ['power', 'Дисплей', Power],
+          ].map(([id, label, Icon]) => (
+            <DropdownMenuItem key={id} onSelect={() => send({ action: 'key', key: id })}>
+              <Icon />
+              {label}
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuItem className="viewer-proxy-menu" onSelect={() => onForm('proxy', phone)}>
+            <ProxyIcon />
+            Прокси
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  )
+  return (
+    <Modal
+      player
+      title={phone.name}
+      head={extra}
+      onClose={onClose}
+      style={{ '--device-ratio': width / height }}
+    >
+      <div className="viewer-body" id="streamDialog">
+        <div className="stage">
+          {mode === 'still' ? (
+            <Snapshot key={phone.name} phone={phone} send={send} />
+          ) : (
+            <Video
+              key={[phone.name, mode, audio, nonce].join(':')}
+              phone={phone}
+              mode={mode}
+              audio={audio}
+              onInfo={setInfo}
+            />
+          )}
+        </div>
+        <section className="viewer-tools" aria-label="Управление телефоном">
+          <dl className="viewer-meta">
+            <div>
+              <dt>Система</dt>
+              <dd>Android {phone.android}</dd>
+            </div>
+            <div>
+              <dt>Экран</dt>
+              <dd>
+                {width} × {height}
+              </dd>
+            </div>
+            <div>
+              <dt>Прокси</dt>
+              <dd>
+                <button
+                  title={phone.proxy || 'Настроить прокси'}
+                  aria-label={'Прокси · ' + phone.name}
+                  onClick={() => onForm('proxy', phone)}
+                >
+                  <ProxyIcon />
+                  <span className="truncate">{phone.proxy || 'Без прокси'}</span>
+                </button>
+              </dd>
+            </div>
+          </dl>
+          <div className="viewer-divider" />
+          <div className="viewer-keys">
+            {keys.map(([id, label, Icon]) => (
+              <button
+                key={id}
+                className="key"
+                aria-label={label}
+                title={label}
+                onClick={() => send({ action: 'key', key: id })}
+              >
+                <Icon />
+              </button>
+            ))}
+          </div>
+          <div className="viewer-actions">
+            {actions.map(([Icon, label, run]) => (
+              <Button key={label} icon={Icon} onClick={run} aria-label={label} title={label}>
+                <span>{label}</span>
+              </Button>
+            ))}
+          </div>
+          <div className="viewer-divider" />
+          <div className="viewer-quality">
+            <span>Режим экрана</span>
+            <Segment
+              items={streamModes}
+              value={mode}
+              label="Режим экрана"
+              onChange={(v) => {
+                setMode(v)
+                setError('')
+              }}
+            />
+            <p className="helper" title={mode === 'still' ? 'Снимки по ADB без звука' : info}>
+              {mode === 'still'
+                ? 'Снимки · до 10 кадр/с'
+                : mode === 'fast'
+                  ? 'H.264 · 30 кадр/с'
+                  : info || 'Автовыбор кодека'}
+            </p>
+          </div>
+          {error && (
+            <div className="alert" role="alert">
+              {error}
+            </div>
+          )}
+          <Button
+            className="viewer-power"
+            icon={Power}
+            aria-label="Выключить телефон"
+            title="Выключить телефон"
+            onClick={onPower}
+          >
+            <span>Выключить телефон</span>
+          </Button>
+        </section>
+      </div>
+    </Modal>
+  )
+}

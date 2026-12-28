@@ -1,0 +1,14 @@
+# The local VM contains its SSH key, disks, on-device content and logs.
+/.cloudphones-vm/
+/.runtime/
+.env
+.env.*
+*.pem
+*.key
+/cloudphones/data/
+/cloudphones/proxy/
+/cloudphones/backups/
+/cloudphones/build-*/
+__pycache__/
+*.py[cod]
+.DS_Store

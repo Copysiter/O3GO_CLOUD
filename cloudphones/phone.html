@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cloudephones · Экран</title>
+  <link rel="stylesheet" href="ws-scrcpy.css">
+  <style>
+    html,body{height:100%;width:100%;padding:0;margin:0;overflow:hidden;background:#1b1d21}
+    body{display:flex}
+    .device-view{width:100%;height:100%}
+    .device-view .control-buttons-list{display:none!important}
+    .device-view .video{width:100%!important}
+    /* The library reserves 3.715rem for its toolbar on both canvas layers. */
+    .device-view .video-layer,.device-view .touch-layer{max-width:100vw;max-height:100vh}
+    #status{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;color:#b1bbcb;
+      font:13px system-ui,sans-serif;background:#22252a;z-index:10;text-align:center;padding:20px}
+    #status[hidden]{display:none}
+  </style>
+</head>
+<body><div id="status">Подключение…</div>
+  <script src="ws-scrcpy.umd.js"></script>
+  <script src="phone.js"></script>
+</body></html>

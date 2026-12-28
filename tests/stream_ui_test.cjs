@@ -1,0 +1,226 @@
+// Requires Playwright for Node.js and Chromium (or an installed Chrome).
+// Run: node tests/stream_ui_test.cjs
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const path = require("node:path");
+const { chromium } = require(
+  require.resolve("playwright", {
+    paths: [path.resolve(__dirname, "../ui"), __dirname],
+  }),
+);
+
+async function main() {
+  let browser;
+  try {
+    browser = await chromium.launch();
+  } catch {
+    browser = await chromium.launch({ channel: "chrome" });
+  }
+  try {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const click = (name) =>
+      page.getByRole("button", { name, exact: true }).click();
+    const snapshot = async () => {
+      await click("Действия · test-1");
+      await page.getByRole("menuitem", { name: "Снимок", exact: true }).click();
+      await page.waitForFunction(
+        () => document.getElementById("screen")?.naturalWidth > 0,
+      );
+    };
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const commands = [];
+    const phones = [
+      {
+        name: "test-1",
+        port: 5601,
+        state: "running",
+        android: "13",
+        proxy: null,
+      },
+    ];
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=",
+      "base64",
+    );
+    let snapshots = 0,
+      releaseSnapshot;
+    await context.route("http://127.0.0.1:8000/**", (route) =>
+      route.fulfill({
+        contentType: "text/html; charset=utf-8",
+        body: '<!doctype html><title>Test stream</title><script>parent.postMessage({type:"cp-stream",state:"connected",device:"127.0.0.1:5601",codec:"h264",resolution:"394x832"},"http://127.0.0.1:8200")</script>',
+      }),
+    );
+    await context.route("http://127.0.0.1:8200/**", async (route) => {
+      const pathname = new URL(route.request().url()).pathname;
+      if (pathname === "/")
+        return route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: readFileSync(
+            path.join(__dirname, "../cloudphones/index.html"),
+            "utf8",
+          ),
+        });
+      if (pathname === "/api/phones") return route.fulfill({ json: phones });
+      if (pathname === "/api/metrics")
+        return route.fulfill({
+          json: {
+            cpu: 7,
+            memory: 21,
+            memoryTotal: 98,
+            disk: 11,
+            diskTotal: 150,
+            network: 1.3,
+          },
+        });
+      if (pathname === "/api/phones/test-1") {
+        commands.push(route.request().postDataJSON());
+        assert.equal(route.request().headers()["x-panel"], "1");
+        return route.fulfill({ json: {} });
+      }
+      if (pathname.endsWith("/screen")) {
+        const format = new URL(route.request().url()).searchParams.get(
+          "format",
+        );
+        if (format === "thumb")
+          return route.fulfill({ contentType: "image/png", body: png });
+        assert.equal(format, "jpeg");
+        snapshots++;
+        if (snapshots === 2)
+          await new Promise((resolve) => {
+            releaseSnapshot = resolve;
+          });
+        try {
+          await route.fulfill({ contentType: "image/png", body: png });
+        } catch (e) {
+          if (!/closed|handled|cancel|abort/i.test(e.message)) throw e;
+        }
+        return;
+      }
+      throw new Error("Unexpected request: " + route.request().url());
+    });
+    await page.addInitScript(() => {
+      window.liveImageURLs = new Set();
+      const create = URL.createObjectURL.bind(URL),
+        revoke = URL.revokeObjectURL.bind(URL);
+      URL.createObjectURL = (blob) => {
+        const url = create(blob);
+        window.liveImageURLs.add(url);
+        return url;
+      };
+      URL.revokeObjectURL = (url) => {
+        window.liveImageURLs.delete(url);
+        return revoke(url);
+      };
+    });
+    await page.goto("http://127.0.0.1:8200/");
+    await page.waitForSelector(".preview img:visible");
+    assert.equal(await page.locator("nav svg.lucide-calendar-days").count(), 1);
+    assert.equal(await page.locator(".summary svg.lucide-wifi").count(), 1);
+    await snapshot();
+    assert.equal(await page.locator(".viewer-keys button").count(), 3);
+    assert.deepEqual(
+      await page.locator(".viewer-actions button").allTextContents(),
+      ["Ввод текста", "Ссылка", "Файл APK", "Приложения"],
+    );
+    assert.equal(
+      await page.locator(".viewer-meta dd").nth(1).textContent(),
+      "720 × 1520",
+    );
+    for (const key of ["Назад", "Домой", "Недавние", "Приложения"])
+      await click(key);
+    for (const name of ["Стереть", "Ввод", "Дисплей"]) {
+      await click("Ещё действия");
+      await page.getByRole("menuitem", { name, exact: true }).click();
+    }
+    assert.deepEqual(commands, [
+      { action: "key", key: "back" },
+      { action: "key", key: "home" },
+      { action: "key", key: "recent" },
+      { action: "apps" },
+      { action: "key", key: "delete" },
+      { action: "key", key: "enter" },
+      { action: "key", key: "power" },
+    ]);
+    const deadline = Date.now() + 5000;
+    while (!releaseSnapshot && Date.now() < deadline)
+      await page.waitForTimeout(20);
+    assert.ok(
+      releaseSnapshot,
+      "A second snapshot request must arrive within five seconds",
+    );
+    await click("Быстрее");
+    releaseSnapshot();
+    async function streamURL() {
+      const frame = page.locator('#streamFrame[src*="phone.html"]');
+      await frame.waitFor();
+      await page
+        .locator('.viewer-quality .helper[title="H.264 · 394 × 832"]')
+        .waitFor();
+      return new URL(await frame.getAttribute("src"));
+    }
+    let url = await streamURL();
+    assert.equal(
+      await page.locator(".viewer-quality .helper").textContent(),
+      "H.264 · 30 кадр/с",
+    );
+    assert.equal(url.searchParams.get("device"), "127.0.0.1:5601");
+    assert.equal(url.searchParams.get("codec"), "h264");
+    assert.equal(url.searchParams.get("maxFps"), "30");
+    assert.equal(url.searchParams.get("audio"), "false");
+    assert.equal(await page.locator("#viewer").isVisible(), false);
+    await page.waitForTimeout(500);
+    assert.equal(
+      snapshots,
+      2,
+      "Screenshot capture must stop while video is open",
+    );
+    assert.equal(
+      await page.locator("#screen").count(),
+      0,
+      "A stale response must not restore the snapshot",
+    );
+    assert.equal(
+      await page.evaluate(() => window.liveImageURLs.size),
+      0,
+      "All object URLs must be released",
+    );
+    await click("Авто");
+    url = await streamURL();
+    assert.equal(url.searchParams.has("codec"), false);
+    assert.equal(url.searchParams.has("maxFps"), false);
+    await click("Ещё действия");
+    assert.equal(
+      await page
+        .getByRole("menuitem", { name: "Открыть отдельно" })
+        .getAttribute("href"),
+      url.href,
+    );
+    await page.getByRole("menuitemcheckbox", { name: "Звук" }).click();
+    assert.equal((await streamURL()).searchParams.get("audio"), "true");
+    await click("Ещё действия");
+    await page.getByRole("menuitem", { name: "Переподключить" }).click();
+    await streamURL();
+    assert.deepEqual(commands.slice(7), Array(4).fill({ action: "connect" }));
+    await click("Закрыть");
+    await page.waitForSelector("#streamFrame", { state: "detached" });
+    await snapshot();
+    assert.ok(snapshots > 2, "Snapshot mode must work after video closes");
+    await click("Закрыть");
+    await page.waitForSelector(".preview img:visible");
+    await click("Список");
+    await page.waitForFunction(() => window.liveImageURLs.size === 0);
+    assert.deepEqual(errors, []);
+    console.log(
+      "PASS: Lucide icons, video settings, screenshot cancellation, stale frames, URL cleanup, close and reopen",
+    );
+  } finally {
+    await browser.close();
+  }
+}
+main().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
