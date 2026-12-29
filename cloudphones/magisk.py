@@ -52,7 +52,9 @@ def image(android, google):
     if not abi:
         raise UserError("Magisk не поддерживает процессор этого сервера")
     base = gapps.image(android) if google else images.base(android)
-    suffix = f"-google-{gapps.stamp(android)}" if google else "-x86" if images.is_x86() else ""
+    suffix = (f"-google-{gapps.stamp(android)}" if google else "-x86" if images.is_x86() else "")
+    if google and images.is_x86():
+        suffix += "-ndk"
     tag = f"cloudphones/magisk:{android}{suffix}-{RELEASE}"
     with build_lock:
         if run(["docker", "images", "-q", tag]).strip():

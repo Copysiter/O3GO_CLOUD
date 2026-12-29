@@ -79,6 +79,10 @@ def image(android):
     stamp_, digest = table[android]
     arch = platform.machine()
     tag = f"cloudphones/google:{android}-{arch}-{stamp_}"
+    if arch == "x86_64":
+        # The old Google tag was built on the official x86 image without the ARM
+        # translator.  Keep it separate and build this one on images.base().
+        tag += "-ndk"
     with build_lock:
         if run(["docker", "images", "-q", tag]).strip():
             return tag
