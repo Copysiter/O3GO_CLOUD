@@ -1,4 +1,5 @@
 """Panel API and temporary lease invariants. No live container or network."""
+import io
 import sys
 import tempfile
 import unittest
@@ -148,7 +149,9 @@ class FleetTests(unittest.TestCase):
         self.assertEqual([x["name"] for x in visible],["first"])
         with self.assertRaises(api.ApiError):
             api.take(key,{"phone":second["id"]})
+        self.assertEqual(api.overview()["keys"][0]["busy"], 0)
         lease = api.take(key,{"phone":first["id"]})
+        self.assertEqual(api.overview()["keys"][0]["busy"], 1)
         self.assertEqual(list(api.holders()),["first"])
         with self.assertRaises(proxies.UserError):
             panel.available("first")
@@ -300,9 +303,75 @@ class FleetTests(unittest.TestCase):
         with self.assertRaises(proxies.UserError):
             library.add(file.name,file)
         self.assertEqual(library.listing()[0]["parts"],1)
+        unknown = library.listing(self.rows)[0]
+        self.assertIsNone(unknown["package"])
+        self.assertNotIn("installed", unknown)
         with self.assertRaises(proxies.UserError):
             library.find("../one.apk")
         self.assertEqual(library.suitable(["base.apk","a.x86.apk","b.arm64_v8a.apk"],["arm64-v8a"]),["base.apk","b.arm64_v8a.apk"])
+
+    def test_library_installations(self):
+        apk = Path(library.__file__).with_name("home.apk")
+        library.add("single.apk", apk)
+        bundle = self.root / "split.apks"
+        with zipfile.ZipFile(bundle, "w") as z:
+            z.writestr("splits/config.x86.apk", b"")
+            z.write(apk, "splits/base-master.apk")
+        library.add(bundle.name, bundle)
+        self.assertNotIn("installed", library.listing()[0])
+
+        self.rows[0]["state"] = "exited"
+        first, second = [device.DATA / p["name"] / "system" / "packages.list" for p in self.rows]
+        for path in (first, second):
+            path.parent.mkdir(parents=True)
+        first.write_text("app.cloudephones.home 10123 0 /data/user/0/app.cloudephones.home\n")
+        second.symlink_to(first)
+        for item in library.listing(self.rows):
+            self.assertEqual(item["package"], "app.cloudephones.home")
+            self.assertEqual(item["installed"], ["first"])
+            self.assertEqual(item["unreadable"], 1)
+
+        apps = device.DATA / "first/app"
+        (apps / "~~random" / "app.cloudephones.home-abcd").mkdir(parents=True)
+        (apps / "org.removed-1").mkdir()
+        self.assertEqual(library.installed("first"), ["app.cloudephones.home"])
+        self.assertIsNone(library.installed("second"))
+
+        second.unlink()
+        second.write_text("app.cloudephones.home.other 10124 0 /data/user/0/other\n")
+        first.write_text("android 1000 0 /data/system\n")
+        for item in library.listing(self.rows):
+            self.assertEqual(item["installed"], [])
+            self.assertEqual(item["unreadable"], 0)
+        self.assertEqual(library.installed("first"), [])
+
+    def test_launch_installed_app(self):
+        body = {"action": "open_app", "package": "org.example.demo"}
+        with patch.object(panel, "installed_apps", return_value=[{"package": body["package"]}]), \
+                patch.object(api, "open_app") as launch:
+            for package in ("", "other.app", "org.example.demo other"):
+                with self.assertRaises(proxies.UserError):
+                    panel.act("first", body | {"package": package})
+            launch.assert_not_called()
+            panel.act("first", body)
+            launch.assert_called_once_with("first", body["package"])
+
+    def test_inventory_permissions(self):
+        request = panel.Handler.__new__(panel.Handler)
+        for path in ("/api/apps?phones=1", "/api/installed"):
+            request.path = path
+            for permissions in (["view"], ["apps"]):
+                request.who = {"perms": permissions}
+                with self.assertRaises(panel.Forbidden):
+                    request.get()
+        request.path = "/api/phones/first"
+        body = b'{"action":"open_app","package":"org.example.demo"}'
+        request.headers = {"Content-Length": str(len(body))}
+        for permissions in (["view", "apps"], ["view", "control"]):
+            request.who = {"perms": permissions}
+            request.rfile = io.BytesIO(body)
+            with self.assertRaises(panel.Forbidden):
+                request.post()
 
 
 if __name__ == "__main__":

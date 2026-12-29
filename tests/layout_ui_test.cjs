@@ -29,7 +29,14 @@ const assert = require("node:assert/strict");
   const btn = (name) => page.getByRole("button", { name, exact: true }).first();
   const click = async (name) => {
     if (
-      ["Телефоны", "Прокси", "Журнал"].includes(name) &&
+      [
+        "Телефоны",
+        "Прокси",
+        "Журнал",
+        "Приложения",
+        "API",
+        "Пользователи",
+      ].includes(name) &&
       page.viewportSize().width <= 860
     )
       await btn("Меню").click();
@@ -41,7 +48,10 @@ const assert = require("node:assert/strict");
     await page.route("**/flags/4x3/de.svg*", (route) =>
       route.fulfill({
         contentType: "image/svg+xml",
-        path: path.resolve(__dirname, "../ui/node_modules/flag-icons/flags/4x3/de.svg"),
+        path: path.resolve(
+          __dirname,
+          "../ui/node_modules/flag-icons/flags/4x3/de.svg",
+        ),
       }),
     );
     await page.route(mock, (route) =>
@@ -55,6 +65,7 @@ const assert = require("node:assert/strict");
     const events = [
       {
         name: "demo",
+        actor: "admin",
         action: "start",
         level: "info",
         at: Date.parse("2024-03-01T04:51:50Z"),
@@ -67,6 +78,7 @@ const assert = require("node:assert/strict");
       },
       {
         name: "old",
+        actor: "manager",
         action: "check",
         level: "error",
         at: Date.parse("2024-02-29T20:59:00Z"),
@@ -86,6 +98,8 @@ const assert = require("node:assert/strict");
         android: "13",
         state: "running",
         google: true,
+        group: "Офис",
+        idle: 30,
         root: true,
       },
       { name: "demo", port: 5602, android: "15", state: "exited" },
@@ -103,6 +117,8 @@ const assert = require("node:assert/strict");
             perms: [
               "view",
               "control",
+              "api_keys",
+              "checks",
               "apps",
               "create",
               "users",
@@ -110,6 +126,127 @@ const assert = require("node:assert/strict");
               "settings",
               "delete",
               "archive",
+            ],
+          },
+        });
+      if (p === "/api/apps")
+        return route.fulfill({
+          json: [
+            {
+              file: "Telegram.apk",
+              size: 95493821,
+              cpus: ["arm64-v8a", "x86_64"],
+              parts: 1,
+              time: 1709999911,
+              package: "org.telegram.messenger",
+              installed: ["demo", name],
+              unreadable: 0,
+            },
+            {
+              file: "android-check_v1_47_01_a_very_long_filename.apk",
+              size: 21488461,
+              cpus: [],
+              parts: 4,
+              time: 1709999911,
+              package: "com.example.app2",
+              installed: [],
+              unreadable: 1,
+            },
+            {
+              file: "F-Droid.apk",
+              size: 10005002,
+              cpus: ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"],
+              parts: 1,
+              time: 1709999911,
+              package: "com.example.app3",
+              installed: ["demo"],
+              unreadable: 0,
+            },
+          ],
+        });
+      if (p === "/api/checks")
+        return route.fulfill({
+          json: { variants: [{ id: "usual", title: "Обычный" }], reports: [] },
+        });
+      if (p === "/api/keys")
+        return route.fulfill({
+          json: {
+            endpoint: "http://127.0.0.1:8201/v1",
+            keys: [
+              {
+                id: "1",
+                name: "Тестирование Android",
+                rights: "create",
+                grp: "Поддержка",
+                busy: 3,
+                phones: 10,
+                used: 1709999911,
+                created: 1705555222,
+              },
+              { id: "2", name: "Мониторинг", rights: "view", phones: 15 },
+            ],
+            leases: [
+              {
+                phone: "Pixel 8 Pro",
+                key: "Тестирование",
+                id: "ls_1",
+                until: 1819999911,
+              },
+            ],
+            journal: [
+              {
+                phone: "Pixel 8",
+                key: "Тестирование",
+                action: "install",
+                result: "ok",
+                detail: "demo.apk",
+                time: 1709999911,
+              },
+            ],
+          },
+        });
+      if (p === "/api/permissions") return route.fulfill({ json: [] });
+      if (p === "/api/roles")
+        return route.fulfill({
+          json: [
+            { name: "admin", title: "Администратор", perms: [] },
+            { name: "ops", title: "Оператор", perms: [] },
+          ],
+        });
+      if (p === "/api/users")
+        return route.fulfill({
+          json: [
+            {
+              name: "admin",
+              display: "Алексей",
+              role: "admin",
+              enabled: true,
+              last_login: 1709999911,
+            },
+            {
+              name: "manager",
+              display: "Мария",
+              enabled: true,
+              role: "ops",
+              must_change: true,
+            },
+            {
+              name: "test",
+              display: "Сергей",
+              role: "ops",
+              enabled: false,
+              last_login: 1709999911,
+            },
+          ],
+        });
+      if (p === "/api/installed")
+        return route.fulfill({
+          json: {
+            demo: ["org.telegram.messenger"],
+            [name]: [
+              "org.telegram.messenger",
+              "com.example.app3",
+              "com.test." + "a".repeat(55),
             ],
           },
         });
@@ -164,6 +301,10 @@ const assert = require("node:assert/strict");
             : p === "/api/metrics"
               ? {
                   cpu: 100,
+                  recent: [
+                    { cpu: 100, network: 74.95 },
+                    { cpu: 100, network: 74.95 },
+                  ],
                   memory: 10384341111,
                   memoryTotal: 12189341111,
                   disk: 100484341111,
@@ -233,7 +374,7 @@ const assert = require("node:assert/strict");
             document.documentElement.scrollWidth - innerWidth,
           ]);
         const nodes = document.querySelectorAll(
-          ".metric,.px-grid,.phone-card>.row, .fields,.field, [data-slot=dialog-content], .form-end, .viewer-tools, [data-slot=select-trigger], [data-slot=select-item], [data-slot=select-content],.tab, .viewer-body, .controls,nav, .option,.note,.log-sidebar,.event-row,.event-tools,.calendar,.level-choice",
+          "[role=table],[role=row],.device-detail,.metric,.px-grid,.phone-card>.row, .fields,.field, [data-slot=dialog-content], .form-end, .viewer-tools, [data-slot=select-trigger], [data-slot=select-item], [data-slot=select-content],.tab, .viewer-body, .controls,nav, .option,.note,.log-sidebar,.event-row,.event-tools,.calendar,.level-choice",
         );
         for (const node of nodes) {
           const { x, y, width, height } = node.getBoundingClientRect();
@@ -245,7 +386,10 @@ const assert = require("node:assert/strict");
             out.push(["wide", title, node.scrollWidth - node.clientWidth]);
           if (x < -0.5 || x + width > innerWidth + 0.5)
             out.push(["off", title, x, width]);
-          if (node.matches("[data-slot=select-trigger]")) {
+          if (
+            node.matches("[data-slot=select-trigger]") &&
+            !node.closest(".event-author")
+          ) {
             const inset =
               x +
               width -
@@ -354,6 +498,33 @@ const assert = require("node:assert/strict");
         assert.equal(new Set(ticks[0].widths).size, 1);
         assert.equal(new Set(ticks[0].gaps).size, 1);
         await inspect("phones");
+        await page.locator(".phone-card [aria-label=Автовыключение]").waitFor();
+        await page.locator(".phone-card [aria-label=Root]").waitFor();
+        await btn("Показать группу Офис").waitFor();
+        await page.locator(".controls .lucide-check-check").waitFor();
+        assert.equal(await btn("Обновить").count(), 0);
+        const metricsOk = await page.locator(".metric").evaluateAll(
+          (items) =>
+            items.length === 4 &&
+            items.every((el) => {
+              const icon = el
+                .querySelector(".label svg")
+                .getBoundingClientRect();
+              const chart = el.querySelector(".spark");
+              if (icon.width < 16 || icon.height < 16) return false;
+              if (!chart) return true;
+              const center = (el) => {
+                const r = el.getBoundingClientRect();
+                return r.top + r.height / 2;
+              };
+              return (
+                Math.abs(center(el.querySelector("b")) - center(chart)) <=
+                  1.5 &&
+                chart.querySelector("path:last-child").getBBox().y === 15
+              );
+            }),
+        );
+        assert.ok(metricsOk, "monitoring geometry at " + width);
         for (const action of [
           "Создать телефон",
           "Настройки",
@@ -405,10 +576,62 @@ const assert = require("node:assert/strict");
         await click("Назначить");
         await inspect("assign");
         await click("Отмена");
+        if ([320, 390, 850, 981, 1280, 1480].includes(width)) {
+          await click("Приложения");
+          const installs = btn("Где установлено Telegram.apk");
+          await installs.waitFor();
+          await inspect("library");
+          assert.equal(await installs.innerText(), "2");
+          await installs.click();
+          await page
+            .getByRole("dialog")
+            .getByText("demo", { exact: true })
+            .waitFor();
+          await inspect("installation list");
+          await page.keyboard.press("Escape");
+          await page.getByRole("dialog").waitFor({ state: "hidden" });
+          if (width === 320) {
+            await click("Действия с приложением F-Droid.apk");
+            await page.getByRole("menuitem", { name: "Проверить" }).click();
+            const file = page.getByRole("combobox", {
+              name: "Приложение из библиотеки",
+            });
+            await file.waitFor();
+            assert.match(await file.innerText(), /F-Droid/);
+            await click("Отмена");
+            await click("Приложения");
+          }
+          await click("На телефонах");
+          await btn("Включить demo").waitFor();
+          await inspect("installed");
+          await page
+            .getByRole("searchbox", { name: "Поиск по разделу" })
+            .fill("com.example.app3");
+          assert.equal(await btn("Включить demo").count(), 0);
+          await btn("F-Droid").waitFor();
+          await click("API");
+          await page.getByText("3 / 10", { exact: true }).waitFor();
+          await inspect("keys");
+          await click("Брони");
+          await btn("Освободить").waitFor();
+          await inspect("leases");
+          await click("Журнал API");
+          await page.getByText("ok", { exact: true }).waitFor();
+          await inspect("requests");
+          await click("Пользователи");
+          await page.getByRole("table", { name: "Пользователь" }).waitFor();
+          await inspect("users");
+          if (width === 320) {
+            await click("Действия с пользователем manager");
+            await page.getByRole("menuitem", { name: "Изменить" }).waitFor();
+            await page.keyboard.press("Escape");
+          }
+        }
         await click("Журнал");
         await page.locator(".event-row").first().waitFor();
         await inspect("events");
-        if (width < 850) await click("Фильтры журнала");
+        if (await btn("Фильтры журнала").isVisible())
+          await click("Фильтры журнала");
         await inspect("calendar");
         await click("Сегодня");
         assert.equal(await page.locator(".event-row").count(), 2);
@@ -424,15 +647,30 @@ const assert = require("node:assert/strict");
         await click("Все даты");
         await click("Все уровни");
         assert.equal(await page.locator(".event-row").count(), 4);
+        await click("Объект · old");
+        assert.equal(await page.locator(".event-row").count(), 1);
+        await click("Автор · Мария");
+        await click("Снять фильтр по объекту");
+        await click("Уровень · Ошибка");
+        await click("Сбросить всё");
+        await page.getByRole("combobox", { name: "Автор действия" }).click();
+        await page.getByRole("option", { name: /Алексей/ }).click();
+        assert.equal(await page.locator(".event-row").count(), 1);
+        await click("Снять фильтр по автору");
+        await page.getByLabel("Поиск по журналу").fill("ошибка мария old");
+        assert.equal(await page.locator(".event-row").count(), 1);
+        await page.keyboard.press("Escape");
+        assert.equal(await page.locator(".event-row").count(), 4);
         await page.getByLabel("Поиск по журналу").fill("other");
         assert.equal(await page.locator(".event-row").count(), 1);
-        if (width < 850) await click("Фильтры журнала");
+        if (await btn("Фильтры журнала").isVisible())
+          await click("Фильтры журнала");
         await click("Телефоны");
       }
     }
     assert.deepEqual(failures, []);
     console.log(
-      "PASS: both scales, preview, save and cancel, dialogs, popovers, equal meter ticks and journal filters on ten viewport sizes",
+      "PASS: both scales, preview, save and cancel, dialogs, popovers, monitoring, apps, API, users and journal filters on ten viewport sizes",
     );
 
     assert.deepEqual(errors, []);

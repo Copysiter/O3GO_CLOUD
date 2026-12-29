@@ -330,7 +330,17 @@
     grid-column: 1/-1;
     gap: 15px;
   }
+  .px-grid .px-value {
+    @apply flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1;
+  }
+  :root[data-scale] .px-grid .px-value small {
+    @apply mt-0 opacity-80;
+  }
+  .px-grid .px-status {
+    @apply min-w-0 whitespace-normal;
+  }
   :root[data-scale] .px-grid td[data-field]:before {
+    flex: none;
     content: attr(data-field);
     color: var(--dim);
     text-align: left;

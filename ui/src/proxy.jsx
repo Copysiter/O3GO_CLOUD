@@ -16,7 +16,7 @@ import {
 import { api, command } from './api'
 import { Flag, flagCodes, regions } from './flag'
 import { Button } from './ui/button'
-import { Choice, Field, IconButton, Message, Modal, Toggle } from './controls'
+import { Choice, Field, IconButton, Message, Modal, Timestamp, Toggle } from './controls'
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -24,7 +24,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from './ui/dropdown'
-import { dt, eachLimit, Editor, Input, useData } from './resources'
+import { eachLimit, Editor, Input, useData } from './resources'
 
 export const types = [
   ['socks5', 'SOCKS5'],
@@ -59,12 +59,14 @@ const protocol = (p) => p.type.toUpperCase()
 function Status({ seen }) {
   if (!seen) return <span className="text-muted-foreground">Не проверен</span>
   return (
-    <div>
+    <div className="px-value">
       <span className={'px-status' + (seen.ip ? '' : ' px-bad')}>
         <i className={'dot' + (seen.ip ? ' online' : '')} />
         {seen.ip || 'Нет ответа'}
       </span>
-      <small>{dt(seen.time)}</small>
+      <small title="Последняя проверка">
+        <Timestamp value={seen.time} />
+      </small>
     </div>
   )
 }
@@ -559,9 +561,9 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
                         </button>
                       </td>
                       <td data-field="Адрес">
-                        <div>
-                          {address(item)}
-                          <small>
+                        <div className="px-value">
+                          <span className="min-w-0">{address(item)}</span>
+                          <small className="whitespace-nowrap">
                             {protocol(item)}
                             {(item.rotation || item.seen?.changes) && ' · Ротация IP'}
                           </small>

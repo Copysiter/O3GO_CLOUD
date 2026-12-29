@@ -1,4 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { UserRound } from 'lucide-react'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
+import { useData } from './resources'
 import {
   CalendarDays,
   ChevronLeft,
@@ -14,7 +17,6 @@ import {
 import { Button } from './ui/button'
 import { IconButton } from './controls'
 import { Empty } from './dashboard'
-import { cn } from './ui/cn'
 
 const eventNames = {
   restart: 'Перезапуск',
@@ -31,6 +33,7 @@ const eventNames = {
   event: 'Тестовое событие',
   module: 'Модуль Root',
   apps: 'Открытие приложений',
+  open_app: 'Запуск приложения',
   tap_text: 'Нажатие по надписи',
   create: 'Создание телефона',
   start: 'Включение',
@@ -47,10 +50,10 @@ const eventNames = {
 }
 
 const levels = {
-  all: { label: 'Все уровни', Icon: List },
-  info: { label: 'Инфо', Icon: Info },
-  warning: { label: 'Предупреждение', Icon: TriangleAlert },
-  error: { label: 'Ошибка', Icon: CircleAlert },
+  all: { label: 'Все уровни', Icon: List, hint: 'Все события, включая предупреждения и ошибки' },
+  info: { label: 'Инфо', Icon: Info, hint: 'Обычные действия и успешно завершённые операции' },
+  warning: { label: 'Предупреждение', Icon: TriangleAlert, hint: 'События, которые требуют внимания' },
+  error: { label: 'Ошибка', Icon: CircleAlert, hint: 'Операции, которые не удалось завершить' },
 }
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
 const fullDate = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -84,7 +87,7 @@ function Calendar({ now, month, setMonth, selected, setSelected, counts }) {
     setMonth(firstOfMonth(date))
   }
   return (
-    <section className="calendar" aria-label="Календарь журнала">
+    <section className="calendar text-[13px]" aria-label="Календарь журнала">
       <div className="row justify-between mb-3">
         <IconButton
           className="size-7"
@@ -160,7 +163,7 @@ function Calendar({ now, month, setMonth, selected, setSelected, counts }) {
 
 function LevelFilter({ level, setLevel, counts }) {
   return (
-    <section className="border-t px-3 py-3.5" aria-label="Фильтр по уровню">
+    <section className="event-levels border-t px-3 py-3.5 text-[13px]" aria-label="Фильтр по уровню">
       <h2 className="mb-2 ml-2 font-medium">Уровень</h2>
       <div className="grid gap-1">
         {Object.entries(levels).map(([v, { label, Icon }]) => (
@@ -169,6 +172,7 @@ function LevelFilter({ level, setLevel, counts }) {
             className="row level-choice"
             type="button"
             aria-label={label}
+            title={levels[v].hint}
             aria-pressed={level === v}
             onClick={() => setLevel(level === v ? 'all' : v)}
           >
@@ -181,7 +185,7 @@ function LevelFilter({ level, setLevel, counts }) {
     </section>
   )
 }
-function EventRows({ groups, now }) {
+function EventRows({ groups, now, filters, toggle }) {
   return Array.from(groups, ([day, rows]) => (
     <section className="panel overflow-hidden" key={day}>
       <div className="row border-b bg-[var(--field)] px-4 py-3 max-sm:px-3">
@@ -189,25 +193,49 @@ function EventRows({ groups, now }) {
         <span className="ml-auto text-xs text-muted-foreground">{amount(rows.length)}</span>
       </div>
       <ul className="divide-y">
-        {rows.map(({ at, name, level, title, actor }, idx) => {
-          const { label, Icon } = levels[level]
+        {rows.map(({ at, name, level, title, actor, display }, idx) => {
+          const { label, Icon, hint } = levels[level]
           return (
             <li key={at + '-' + idx} data-level={level} className="event-row">
-              <time
-                dateTime={new Date(at).toISOString()}
-                className="tabular-nums text-xs text-muted-foreground"
-              >
+              <time dateTime={new Date(at).toISOString()} className="tabular-nums text-muted-foreground">
                 {clock.format(at)}
               </time>
-              <span className={'event-level level-' + level}>
+              <button
+                className={'event-level level-' + level}
+                title={hint + (filters.level === level ? '. Показать все уровни' : '. Оставить этот уровень')}
+                aria-label={'Уровень · ' + label}
+                aria-pressed={filters.level === level}
+                onClick={() => toggle('level', level)}
+              >
                 <Icon />
-                {label}
-              </span>
-              <span className="event-name">{title}</span>
-              <span className="event-device truncate text-sub" title={name}>
-                {name}
-                {actor && ' · ' + actor}
-              </span>
+                <span>{label}</span>
+              </button>
+              <span className="event-name wrap-anywhere">{title}</span>
+              <button
+                className="event-device"
+                title={name + (filters.target === name ? ' · Снять фильтр' : ' · Все действия с объектом')}
+                aria-label={'Объект · ' + name}
+                aria-pressed={filters.target === name}
+                onClick={() => toggle('target', name)}
+              >
+                <span className="truncate">{name}</span>
+              </button>
+              <button
+                className="event-who"
+                title={[
+                  display,
+                  actor !== display && actor,
+                  filters.actor === actor ? 'Все авторы' : 'Действия автора',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                aria-label={'Автор · ' + display}
+                aria-pressed={filters.actor === actor}
+                onClick={() => toggle('actor', actor)}
+              >
+                <UserRound />
+                <span className="truncate">{display}</span>
+              </button>
             </li>
           )
         })}
@@ -216,139 +244,198 @@ function EventRows({ groups, now }) {
   ))
 }
 
-export function Events({ events }) {
+const defaults = { day: null, level: 'all', actor: '', target: '' }
+const unknown = 'Без автора'
+const normalized = (s) => s.toLocaleLowerCase('ru').replaceAll('ё', 'е')
+
+export function Events({ events, me }) {
   const now = new Date()
-  const [selected, setSelected] = useState(null)
   const [month, setMonth] = useState(() => firstOfMonth(now))
-  const [level, setLevel] = useState('all')
+  const [filters, setFilters] = useState(defaults)
+  const { day, level, actor, target } = filters
   const [query, setQuery] = useState('')
   const [expanded, setExpanded] = useState(false)
-  const search = query.trim().toLocaleLowerCase('ru')
+  const input = useRef(null)
+  const [users] = useData(me.perms.includes('users') ? 'users' : null)
+  const names = new Map((Array.isArray(users) ? users : [me]).map((u) => [u.name, u.display]))
+  const displayName = (id) => names.get(id) || id
+  const authors = new Set(events.map((e) => e.actor || unknown))
+  if (actor) authors.add(actor)
+  const terms = normalized(query.trim()).split(/\s+/)
   const counts = { all: 0, info: 0, warning: 0, error: 0 },
     days = new Map(),
     groups = new Map()
+  const change = (key, value) => setFilters((prev) => ({ ...prev, [key]: value }))
+  const toggle = (key, value) => change(key, filters[key] === value ? defaults[key] : value)
   const reset = () => {
     setQuery('')
-    setSelected(null)
     setMonth(firstOfMonth(now))
-    setLevel('all')
+    setFilters(defaults)
+    setExpanded(false)
+    input.current?.focus({ preventScroll: true })
   }
-  const active = selected !== null || level !== 'all'
-  for (const entry of events) {
-    const severity = entry.level || (entry.ok ? 'info' : 'error')
+  const chips = [
+    ['day', day !== null && fullDate.format(day), 'дате'],
+    ['level', level !== 'all' && levels[level].label, 'уровню'],
+    ['actor', actor && displayName(actor), 'автору'],
+    ['target', target, 'объекту'],
+  ].filter(([, label]) => label)
+  for (const entry of [...events].sort((a, b) => b.at - a.at)) {
+    const who = entry.actor || unknown,
+      name = entry.name || 'Панель'
+    if ((actor && actor !== who) || (target && name !== target)) continue
+    const severity = ['info', 'warning', 'error'].includes(entry.level)
+      ? entry.level
+      : entry.ok
+        ? 'info'
+        : 'error'
     const title =
       severity === 'warning' && entry.action === 'create'
         ? 'Телефон создан, прокси недоступен'
         : eventNames[entry.action] || entry.action
-    if (
-      search &&
-      !(entry.name + ' ' + title + ' ' + (entry.actor || '')).toLocaleLowerCase('ru').includes(search)
-    )
-      continue
-    const day = midnight(new Date(entry.at)),
+    const display = displayName(who)
+    const text = normalized([name, title, who, display, levels[severity].label].join(' '))
+    if (!terms.every((term) => text.includes(term))) continue
+    const date = midnight(new Date(entry.at)),
       matches = level === 'all' || level === severity
-    if (matches) days.set(day, (days.get(day) || 0) + 1)
-    if (selected !== null && day !== selected) continue
+    if (matches) days.set(date, (days.get(date) || 0) + 1)
+    if (day !== null && day !== date) continue
     counts.all++
     counts[severity]++
     if (!matches) continue
-    if (!groups.has(day)) groups.set(day, [])
-    groups.get(day).push({ ...entry, title, level: severity })
+    if (!groups.has(date)) groups.set(date, [])
+    groups.get(date).push({ at: entry.at, title, level: severity, name, actor: who, display })
   }
+  if (!events.length)
+    return (
+      <Empty
+        icon={CalendarDays}
+        title="Журнал пуст"
+        text="Здесь появятся действия с телефонами, прокси и настройками панели."
+      />
+    )
   return (
-    <div className="event-layout">
-      <div className="event-tools">
-        <div className="row">
-          <div className="search !w-full flex-1">
-            <Search className="!size-4" />
-            <input
-              id="query"
-              aria-label="Поиск по журналу"
-              placeholder="Поиск по телефону или действию"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setQuery('')
-              }}
-            />
-            {query ? (
-              <IconButton className="size-5" icon={X} label="Очистить поиск" onClick={() => setQuery('')} />
-            ) : (
-              <kbd className="rounded border border-input px-1.5 font-sans text-xs max-sm:hidden">/</kbd>
-            )}
+    <section className="@container/journal" aria-label="История действий">
+      <div className="event-layout">
+        <div className="event-tools min-w-0">
+          <div className="row">
+            <div className="search min-w-0 flex-1">
+              <Search className="size-4" />
+              <input
+                ref={input}
+                id="query"
+                aria-label="Поиск по журналу"
+                placeholder="Поиск по журналу"
+                title="Введите имя телефона, действие, автора или уровень"
+                value={query}
+                autoComplete="off"
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') query ? setQuery('') : input.current.blur()
+                }}
+              />
+              {query ? (
+                <IconButton
+                  className="size-5"
+                  icon={X}
+                  label="Очистить поиск"
+                  onClick={() => {
+                    setQuery('')
+                    input.current.focus()
+                  }}
+                />
+              ) : (
+                <kbd className="rounded border border-input px-1.5 font-sans text-xs max-sm:hidden">/</kbd>
+              )}
+            </div>
+            <div className="event-author relative shrink-0">
+              <Select value={actor || '*'} onValueChange={(v) => change('actor', v === '*' ? '' : v)}>
+                <SelectTrigger aria-label="Автор действия" title={actor ? displayName(actor) : 'Все авторы'}>
+                  <SelectValue>{actor ? displayName(actor) : 'Все авторы'}</SelectValue>
+                </SelectTrigger>
+                <SelectContent
+                  position="popper"
+                  collisionPadding={10}
+                  align="end"
+                  className="min-w-[min(270px,85vw)]!"
+                >
+                  <SelectItem value="*">Все авторы</SelectItem>
+                  {[...authors]
+                    .sort((a, b) => a.localeCompare(b, 'ru'))
+                    .map((id) => (
+                      <SelectItem key={id} value={id} className="wrap-anywhere">
+                        {displayName(id)}
+                        {displayName(id) !== id && ' · ' + id}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+              <UserRound className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            </div>
+            <Button
+              className="event-mobile"
+              aria-label="Фильтры журнала"
+              aria-controls="journal-filter"
+              aria-expanded={expanded}
+              icon={SlidersHorizontal}
+              onClick={() => setExpanded(!expanded)}
+            >
+              <span className="@max-[625px]/journal:hidden">Фильтры</span>
+            </Button>
           </div>
-          <Button
-            className="min-[850px]:hidden"
-            aria-label="Фильтры журнала"
-            aria-controls="journal-filter"
-            aria-expanded={expanded}
-            icon={SlidersHorizontal}
-            onClick={() => setExpanded(!expanded)}
-          >
-            <span className="max-[450px]:hidden">{expanded ? 'Свернуть' : 'Фильтры'}</span>
-          </Button>
+          {!!chips.length && (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {chips.map(([key, label, desc]) => (
+                <button
+                  key={key}
+                  className="log-chip max-w-full"
+                  title={'Снять фильтр «' + label + '»'}
+                  onClick={() => change(key, defaults[key])}
+                  aria-label={'Снять фильтр по ' + desc}
+                >
+                  {key === 'day' && <CalendarDays />}
+                  <span className="truncate">{label}</span>
+                  <X />
+                </button>
+              ))}
+              {(chips.length > 1 || query) && (
+                <button className="text-xs text-sub hover:text-foreground" onClick={reset}>
+                  Сбросить всё
+                </button>
+              )}
+            </div>
+          )}
         </div>
-        {active && (
-          <div className="mt-2 flex flex-wrap gap-2">
-            {selected !== null && (
-              <button
-                className="log-chip"
-                onClick={() => setSelected(null)}
-                aria-label="Снять фильтр по дате"
-              >
-                <CalendarDays />
-                {fullDate.format(selected)}
-                <X />
-              </button>
-            )}
-            {level !== 'all' && (
-              <button
-                className="log-chip"
-                onClick={() => setLevel('all')}
-                aria-label="Снять фильтр по уровню"
-              >
-                {levels[level].label}
-                <X />
-              </button>
-            )}
-            {selected !== null && level !== 'all' && (
-              <button className="text-xs text-sub hover:text-foreground" onClick={reset}>
-                Сбросить всё
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-      <aside
-        id="journal-filter"
-        aria-label="Фильтры журнала"
-        className={cn('panel log-sidebar', !expanded && 'max-[850px]:hidden')}
-      >
-        <Calendar {...{ month, setMonth, now, selected, setSelected, counts: days }} />
-        <LevelFilter {...{ level, setLevel, counts }} />
-        {expanded && (
-          <div className="border-t p-3 min-[850px]:hidden">
+        <aside
+          id="journal-filter"
+          aria-label="Фильтры журнала"
+          className="panel log-sidebar"
+          data-open={expanded}
+        >
+          <Calendar
+            {...{ month, setMonth, now, selected: day, setSelected: (v) => change('day', v), counts: days }}
+          />
+          <LevelFilter {...{ level, setLevel: (v) => change('level', v), counts }} />
+          <div className="event-mobile col-span-full border-t p-3">
             <Button variant="primary" className="w-full" onClick={() => setExpanded(false)}>
               Показать {amount(counts[level])}
             </Button>
           </div>
-        )}
-      </aside>
-      <div className="log-rows grid min-w-0 content-start gap-3" aria-live="polite">
-        {!events.length ? (
-          <Empty
-            icon={CalendarDays}
-            title="Журнал пуст"
-            text="Здесь появятся последние действия с телефонами и прокси."
-          />
-        ) : groups.size ? (
-          <EventRows groups={groups} now={now} />
-        ) : (
-          <Empty icon={CalendarDays} title="Записей не найдено">
-            <Button onClick={reset}>Сбросить фильтры</Button>
-          </Empty>
-        )}
+        </aside>
+        <div className="log-rows grid min-w-0 content-start gap-3" aria-live="polite">
+          {groups.size ? (
+            <EventRows {...{ groups, now, filters, toggle }} />
+          ) : (
+            <Empty
+              icon={CalendarDays}
+              title="Записей не найдено"
+              text="Измените запрос или выберите другие фильтры."
+            >
+              <Button onClick={reset}>Сбросить фильтры</Button>
+            </Empty>
+          )}
+        </div>
       </div>
-    </div>
+    </section>
   )
 }

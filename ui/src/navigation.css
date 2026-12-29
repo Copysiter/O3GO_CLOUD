@@ -92,8 +92,7 @@ body:has(.workspace.expanded) {
   color: var(--sub);
 }
 .side-section > button:hover,
-.rail-bottom button:hover,
-.pick-phones:hover {
+.rail-bottom button:hover {
   background: var(--hover);
   color: var(--fg);
 }
@@ -102,8 +101,7 @@ body:has(.workspace.expanded) {
   color: var(--blue-fg);
   font-weight: 550;
 }
-.side-section > button[aria-pressed='true'],
-.pick-phones[aria-pressed='true'] {
+.side-section > button[aria-pressed='true'] {
   background: var(--active);
   color: var(--fg);
 }
@@ -311,13 +309,6 @@ body:has(.workspace.expanded) {
 .workspace .controls {
   margin-block: 23px 18px;
 }
-.pick-phones {
-  height: 40px;
-  padding: 0 12px;
-  font-size: 14px;
-  color: var(--sub);
-  border-radius: 11px;
-}
 .title-actions {
   margin-left: auto;
   gap: 12px;
@@ -515,8 +506,7 @@ body:has(.workspace.expanded) {
     gap: 5px;
   }
   .bar .subnav .tab svg,
-  .bar .subnav small,
-  .pick-phones span {
+  .bar .subnav small {
     display: none;
   }
   .workspace .page-title h1 {
@@ -524,10 +514,6 @@ body:has(.workspace.expanded) {
   }
   .title-actions {
     gap: 6px;
-  }
-  .pick-phones {
-    padding: 0 4px;
-    height: 35px;
   }
   .workspace .controls {
     margin-block: 18px 14px;

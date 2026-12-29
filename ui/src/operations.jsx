@@ -27,7 +27,9 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify }) 
   const [pool, proxyError] = useData(action === 'pool' ? 'pool' : null)
   const [source, setSource] = useState(chosen[0] || '')
   const [files, choose] = useState([])
-  const [file, setFile] = useState((kind === 'install' && pick) || '')
+  const [file, setFile] = useState(
+    (kind === 'install' && (typeof pick === 'string' ? pick : pick?.file)) || ''
+  )
   const [mode, setMode] = useState('normal')
   const [conditions] = useData(action === 'network' ? 'conditions' : null)
   const [service, setService] = useState(false)
@@ -47,6 +49,7 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify }) 
     )
   const finish = () => {
     if (typeof pick === 'function') pick()
+    if (kind === 'install') pick?.reload?.()
     refresh()
   }
   const save = async (values) => {

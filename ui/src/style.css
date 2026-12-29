@@ -268,55 +268,34 @@
     flex-shrink: 0;
   }
   .summary {
-    @apply grid grid-cols-2 gap-y-4 py-[17px] min-[850px]:grid-cols-4;
+    @apply grid grid-cols-2 gap-y-3.5 py-3.5 min-[850px]:grid-cols-4 min-[850px]:py-4;
   }
   .metric {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    grid-template-rows: auto 28px;
-    align-items: center;
-    gap: 8px 14px;
-    padding-inline: clamp(16px, 1.7vw, 27px);
-  }
-  .metric + .metric {
-    border-left: 1px solid var(--edge);
+    @apply grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-l border-input first:border-0;
+    padding-inline: clamp(14px, 1.55vw, 30px);
   }
   .metric .label {
-    @apply col-span-full flex items-center gap-[7px] text-sub text-[0.8125rem];
+    @apply col-span-full flex items-center gap-2 text-sub text-[13px] leading-snug;
   }
-  .label svg.lucide {
-    width: 1rem;
-    height: 1rem;
-    color: var(--dim);
+  .metric .label svg.lucide {
+    @apply size-[17px] text-muted-foreground;
   }
   .metric b {
-    font-size: 1.5rem;
-    letter-spacing: -0.046em;
-    font-weight: 500;
-    white-space: nowrap;
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
+    @apply whitespace-nowrap text-2xl leading-tight font-medium tracking-[-.046em] tabular-nums;
   }
   .metric small {
-    font-size: 0.75rem;
-    color: var(--dim);
-    margin-left: 5px;
-    font-weight: 400;
-    letter-spacing: -0.01em;
+    @apply ml-1 text-[12px] font-normal tracking-tight text-muted-foreground;
   }
   .meter,
   .spark {
-    width: 100%;
-    max-width: 125px;
-    justify-self: end;
-    height: 30px;
+    @apply w-full min-w-0 max-w-32 justify-self-end;
+  }
+  .spark {
+    height: 24px;
   }
   .meter {
-    height: 16px;
-    display: flex;
-    justify-content: flex-end;
+    @apply flex h-4 justify-end;
     gap: var(--tick-gap);
-    min-width: 0;
   }
   .meter i {
     height: 100%;
@@ -634,16 +613,57 @@
   border-radius: 5px;
   box-shadow: none;
 }
+@media (min-width: 1321px) {
+  :root[data-scale='large'] .summary {
+    padding-block: 18px;
+  }
+  :root[data-scale='large'] .metric b {
+    font-size: min(1.85vw, 30px);
+  }
+  :root[data-scale='large'] .metric small {
+    font-size: 14px;
+  }
+  :root[data-scale='large'] .spark {
+    max-width: 145px;
+    height: 27px;
+  }
+}
+@media (max-width: 1320px) {
+  .metric {
+    @apply gap-x-2 gap-y-1.5;
+  }
+  .metric b {
+    @apply text-[1.3125rem];
+  }
+}
+@media (max-width: 849px) {
+  .metric:nth-child(3) {
+    border-left: 0;
+  }
+}
+@media (max-width: 610px), (min-width: 850px) and (max-width: 1020px) {
+  .metric {
+    @apply gap-1.5 px-[11px];
+  }
+  .metric .label {
+    @apply gap-1.5 text-[12px];
+  }
+  .metric b {
+    @apply text-[1.1875rem];
+  }
+  .metric small {
+    @apply ml-[3px] text-[10px];
+  }
+  .metric .meter {
+    height: 14px;
+  }
+  .metric .spark {
+    @apply h-5 max-w-20;
+  }
+}
 @media (max-width: 980px) {
   .shell {
     width: calc(100% - 40px);
-  }
-  .metric {
-    gap: 6px 9px;
-    padding-inline: 14px;
-  }
-  .metric b {
-    font-size: 1.3125rem;
   }
   .tab {
     padding-inline: 10px;
@@ -653,12 +673,6 @@
   }
 }
 @media (max-width: 849px) {
-  .metric:nth-child(3) {
-    border-left: 0;
-  }
-  .metric {
-    gap: 4px 12px;
-  }
   .brand {
     font-size: 1.1875rem;
   }
@@ -690,36 +704,6 @@
   }
   h1 {
     font-size: 1.5625rem;
-  }
-  .summary {
-    padding-block: 13px;
-    row-gap: 12px;
-  }
-  .metric .label {
-    font-size: 0.71875rem;
-    gap: 5px;
-  }
-  .metric {
-    padding-inline: 11px;
-    column-gap: 8px;
-    grid-template-rows: auto 23px;
-  }
-  .metric b {
-    font-size: 1.25rem;
-  }
-  .metric small {
-    font-size: 0.625rem;
-    margin-left: 4px;
-  }
-  .metric .spark {
-    height: 23px;
-  }
-  .metric .meter {
-    height: 13px;
-  }
-  .metric .label svg.lucide {
-    width: 14px;
-    height: 14px;
   }
   th,
   td {
@@ -761,13 +745,6 @@
     font-size: 0.75rem;
     padding-inline: 10px;
   }
-  .metric b {
-    font-size: 1.125rem;
-  }
-  .metric {
-    padding-inline: 9px;
-    column-gap: 4px;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   * {
@@ -776,32 +753,13 @@
 }
 
 @layer components {
-  .event-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 18.375rem;
-    grid-template-areas: 'tools side' 'rows side';
-    grid-template-rows: auto 1fr;
-    align-items: start;
-    gap: 14px 20px;
-  }
-  .event-tools {
-    grid-area: tools;
-    min-width: 0;
-  }
-  .log-rows {
-    grid-area: rows;
-  }
-  .log-sidebar {
-    grid-area: side;
-    min-width: 0;
-  }
   .calendar {
-    padding: 16px 16px 13px;
+    padding: 14px 15px 12px;
   }
   .day {
     @apply relative grid place-items-center rounded-lg border border-transparent text-[0.75rem] tabular-nums hover:bg-accent disabled:cursor-default disabled:hover:bg-transparent;
-    width: min(2rem, 100%);
-    height: 2rem;
+    width: min(32px, 100%);
+    height: 32px;
   }
   .day[data-other='true'] {
     color: var(--dim);
@@ -859,79 +817,146 @@
   .dark .level-warning {
     color: #edbd75;
   }
-  .event-row {
-    display: grid;
-    grid-template-columns: 4.25rem 9.125rem minmax(0, 1fr) minmax(84px, 24%);
-    align-items: center;
-    padding: 0.8125rem 1rem;
-    gap: 0.75rem;
-  }
-  .event-row:hover {
-    background: color-mix(in srgb, var(--hover) 38%, transparent);
-  }
-  .event-device {
-    justify-self: end;
-    max-width: 100%;
-  }
-  .event-level {
-    @apply inline-flex items-center gap-1.5 justify-self-start rounded-[7px] px-2 py-1 text-[0.71875rem] font-medium;
-    background: color-mix(in srgb, currentColor 10%, transparent);
-  }
-  .event-level svg.lucide,
-  .log-chip svg.lucide {
-    width: 14px;
-    height: 14px;
-  }
   .log-chip {
-    @apply inline-flex items-center gap-2 rounded-lg border bg-card px-2.5 py-1.5 text-[0.75rem] hover:bg-accent;
+    @apply inline-flex items-center gap-2 rounded-lg border bg-card px-2.5 py-1.5 text-xs hover:bg-accent [&_svg]:size-3.5;
   }
 }
-@media (min-width: 850px) and (min-height: 645px) {
+.event-layout {
+  @apply grid items-start gap-x-5 gap-y-4;
+  grid-template-columns: minmax(0, 1fr) 286px;
+  grid-template-rows: auto 1fr;
+}
+.event-tools .search,
+.event-author [data-slot='select-trigger'] {
+  @apply h-10 rounded-[11px] bg-transparent text-[14px];
+  height: 40px !important;
+}
+.event-author [data-slot='select-trigger'] {
+  @apply w-[177px] pl-9 text-sub;
+}
+.log-sidebar {
+  @apply col-start-2 row-span-2 row-start-1 min-w-0 overflow-hidden;
+}
+@media (min-height: 700px) {
   .log-sidebar {
     position: sticky;
-    top: 16px;
+    top: calc(var(--navheight) + 10px);
   }
 }
-@media (max-width: 849px) {
+.event-row {
+  @apply grid min-h-[62px] items-center gap-3 px-4 py-2.5 text-[14px] hover:bg-accent/50;
+  grid-template-columns: 62px 135px minmax(0, 1fr) minmax(92px, 18%) minmax(74px, 13%);
+}
+.event-row time {
+  @apply text-[13px];
+}
+.event-row button {
+  @apply inline-flex min-w-0 max-w-full items-center justify-self-start gap-1.5 text-[12px];
+}
+.event-level:hover span,
+.event-who:hover span {
+  @apply underline underline-offset-3;
+}
+.event-level svg.lucide,
+.event-who svg.lucide {
+  @apply size-4;
+}
+.event-device {
+  @apply rounded-lg bg-[var(--active)] px-2 py-1 text-sub hover:text-foreground;
+}
+.event-row .event-who {
+  @apply text-[13px] text-sub;
+}
+.event-mobile {
+  display: none;
+}
+@container journal (max-width: 1090px) {
   .event-layout {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'tools' 'side' 'rows';
-    grid-template-rows: auto auto 1fr;
-    gap: 12px;
+    @apply gap-3.5;
+    grid-template-columns: minmax(0, 1fr) 270px;
   }
-  .log-sidebar {
-    margin: 0 auto;
-    width: min(100%, 360px);
-  }
-  .event-layout:has([aria-expanded='false']) {
-    grid-template-areas: 'tools' 'rows';
-    grid-template-rows: auto 1fr;
+  .event-row {
+    @apply gap-2.5 px-3.5 py-2.5;
+    grid-template-columns: 58px 25px minmax(0, 1fr) minmax(80px, 21%) minmax(70px, 16%);
   }
 }
-@media (max-width: 640px), (min-width: 850px) and (max-width: 1000px) {
-  .event-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: 'name time' 'device level';
-    gap: 6px 10px;
-    padding: 12px;
-  }
-  .event-name {
-    grid-area: name;
-  }
-  .event-row time {
-    grid-area: time;
-    justify-self: end;
+@container journal ((min-width: 625px) and (max-width: 1090px)) or (max-width: 475px) {
+  .event-level span {
+    display: none;
   }
   .event-level {
-    grid-area: level;
-    justify-self: end;
-    font-size: 0.6875rem;
-    padding: 3px 6px;
+    @apply p-1;
   }
-  .event-device {
-    grid-area: device;
-    justify-self: start;
-    font-size: 0.75rem;
+}
+@container journal (max-width: 879px) {
+  .event-layout {
+    @apply grid-cols-1 gap-3;
+    grid-template-rows: auto auto 1fr;
+  }
+  .log-sidebar {
+    @apply static col-start-1 row-span-1 row-start-2 mx-auto grid w-full max-w-[590px] grid-cols-2;
+  }
+  .log-sidebar[data-open='false'] {
+    display: none;
+  }
+  .event-mobile {
+    display: inline-flex;
+  }
+  .event-mobile[aria-expanded='true'] {
+    @apply bg-accent text-blue;
+  }
+}
+@container journal (min-width: 625px) and (max-width: 879px) {
+  .event-levels {
+    @apply border-t-0 border-l pt-5;
+  }
+}
+@container journal (max-width: 624px) {
+  .log-sidebar {
+    @apply max-w-[330px] grid-cols-1;
+  }
+  .event-author [data-slot='select-trigger'] {
+    @apply w-[127px] pl-2.5 text-[13px];
+  }
+  .event-author > svg.lucide {
+    display: none;
+  }
+  .event-tools .event-mobile {
+    @apply w-[40px] px-0;
+  }
+  .event-row {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
+    @apply gap-x-2 gap-y-1.5 p-3;
+  }
+  .event-name {
+    @apply col-span-2 row-start-1;
+  }
+  .event-row time,
+  .event-row .event-level {
+    @apply col-start-3 justify-self-end text-[11px];
+  }
+  .event-row time {
+    @apply row-start-1;
+  }
+  .event-row .event-level {
+    @apply row-start-2;
+  }
+  .event-row .event-who {
+    @apply text-[12px];
+  }
+}
+@container journal (max-width: 475px) {
+  .event-author [data-slot='select-trigger'] {
+    @apply w-[40px] p-0;
+  }
+  .event-author [data-slot='select-trigger'] > * {
+    visibility: hidden;
+  }
+  .event-author > svg.lucide {
+    @apply left-1/2 block -translate-x-1/2;
+  }
+  .event-tools .search {
+    @apply gap-1.5 px-2 text-[13px];
   }
 }
 
@@ -1124,23 +1149,6 @@
     width: 6px;
     height: 6px;
   }
-  .event-row {
-    min-height: 66px;
-    font-size: 14px;
-    gap: 16px;
-    padding: 14px 21px;
-  }
-  .event-row time {
-    font-size: 13px;
-  }
-  .event-device {
-    font-size: 13px;
-    justify-self: start;
-    max-width: 100%;
-    border-radius: 7px;
-    padding: 5px 9px;
-    background: var(--active);
-  }
   footer {
     font-size: 13px;
   }
@@ -1203,24 +1211,6 @@
     width: 17px;
     height: 17px;
   }
-  @media (min-width: 1051px) {
-    .metric {
-      padding-inline: clamp(15px, 1.55vw, 30px);
-      column-gap: 13px;
-    }
-    .metric .label {
-      gap: 8px;
-      letter-spacing: -0.01em;
-    }
-    .metric .label svg {
-      width: 17px;
-      height: 17px;
-      stroke-width: 1.65;
-    }
-    .meter {
-      max-width: 128px;
-    }
-  }
   .panel {
     border-radius: 18px;
   }
@@ -1231,30 +1221,6 @@
   }
   .tab {
     border-radius: 11px;
-  }
-  .summary {
-    padding-block: 19px;
-  }
-  .metric {
-    grid-template-rows: auto 36px;
-    row-gap: 9px;
-  }
-  .metric b {
-    font-size: clamp(23px, 1.85vw, 30px);
-  }
-  .metric .label {
-    font-size: 13.5px;
-    line-height: 1.3;
-  }
-  .metric small {
-    font-size: 14px;
-  }
-  .meter {
-    height: 18px;
-  }
-  .spark {
-    height: 36px;
-    max-width: 145px;
   }
   .preview {
     border-radius: 12px;
@@ -1283,28 +1249,8 @@
     }
   }
   @media (max-width: 1320px) {
-    .metric .label {
-      font-size: 13px;
-    }
-    .metric small {
-      font-size: 12px;
-    }
     .device-top > button.row {
       font-size: 14px;
-    }
-  }
-  @media (max-width: 1230px) {
-    .metric {
-      padding-inline: 14px;
-      column-gap: 9px;
-    }
-  }
-  @media (max-width: 1070px) {
-    .metric .label {
-      font-size: 12px;
-    }
-    .metric b {
-      font-size: 22px;
     }
   }
   @media (max-width: 1190px) {
@@ -1362,30 +1308,6 @@
     .controls .segment {
       margin-left: 0;
     }
-    .event-row {
-      gap: 7px 10px;
-      padding: 12px;
-    }
-    .event-device {
-      font-size: 12px;
-    }
-
-    .metric {
-      grid-template-rows: auto 30px;
-      row-gap: 7px;
-    }
-    .metric b {
-      font-size: 24px;
-    }
-    .metric small {
-      font-size: 12px;
-    }
-    .metric .label {
-      font-size: 13px;
-    }
-    .summary {
-      padding-block: 17px;
-    }
   }
   @media (min-width: 861px) and (max-height: 810px) {
     .preview {
@@ -1396,13 +1318,6 @@
     }
     .device-bottom {
       height: 40px;
-    }
-    .summary {
-      padding-block: 13px;
-    }
-    .metric {
-      row-gap: 6px;
-      grid-template-rows: auto 36px;
     }
   }
   @media (max-width: 815px) {
@@ -1449,26 +1364,6 @@
       gap: 6px;
       border-radius: 10px;
     }
-    .summary {
-      padding-block: 14px;
-      row-gap: 17px;
-    }
-    .metric {
-      grid-template-rows: auto 23px;
-      row-gap: 5px;
-    }
-    .metric .label {
-      font-size: 12px;
-    }
-    .metric b {
-      font-size: 21px;
-    }
-    .metric small {
-      font-size: 11px;
-    }
-    .meter {
-      height: 14px;
-    }
     .panel {
       border-radius: 15px;
     }
@@ -1508,12 +1403,6 @@
       width: 17px;
       height: 17px;
     }
-    .event-row {
-      font-size: 13px;
-    }
-    .event-row time {
-      font-size: 11px;
-    }
     th,
     td {
       padding: 10px 6px;
@@ -1525,15 +1414,6 @@
     }
     .form-end .btn {
       padding-inline: 8px;
-    }
-    .metric .label {
-      font-size: 11.5px;
-    }
-    .metric b {
-      font-size: 20px;
-    }
-    .metric small {
-      font-size: 10px;
     }
     .tab {
       padding-inline: 6px;
@@ -1550,9 +1430,6 @@
     }
     :where(.auth-visual, .auth-brand-small, .login) h1 {
       font-size: 26px;
-    }
-    .metric b {
-      font-size: 19px;
     }
   }
 }

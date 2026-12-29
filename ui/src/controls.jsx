@@ -4,6 +4,27 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './ui/dialog'
 import { Switch } from './ui/switch'
 import { cn } from './ui/cn'
+import { dt } from './format'
+
+const shortDate = new Intl.DateTimeFormat('ru-RU', {
+  day: '2-digit',
+  month: '2-digit',
+  year: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
+export function Timestamp({ value }) {
+  if (!value) return '—'
+  const date = new Date(value * 1000)
+  const full = dt(value)
+  return (
+    <time className="whitespace-nowrap tabular-nums" dateTime={date.toISOString()} title={full}>
+      <span className="max-[380px]:hidden">{full}</span>
+      <span className="min-[380px]:hidden">{shortDate.format(date)}</span>
+    </time>
+  )
+}
 
 export function PhoneThumb({ active }) {
   return <span className={active ? 'list-thumb active' : 'list-thumb'} aria-hidden="true" />

@@ -20,15 +20,15 @@ const stateName = { running: 'Идёт проверка', done: 'Заверше�
 const issueName = { small: 'Мелкая кнопка', unnamed: 'Кнопка без подписи', empty: 'Пустой экран' }
 const reportUrl = (id) => '/api/checks/' + encodeURIComponent(id) + '/report.html'
 
-function StartCheck({ variants, me, onClose, onStart }) {
+function StartCheck({ variants, me, onClose, onStart, initialFile = '' }) {
   const [apps, error] = useData('apps')
   const [duration, setDuration] = useState('3')
   const [language, setLanguage] = useState('default')
   const [picked, setPicked] = useState(['usual'])
-  const [file, setFile] = useState('')
+  const [file, setFile] = useState(initialFile)
   const [proxied, setProxied] = useState(false)
   const selected = file || apps?.[0]?.file
-  const canStart = !!selected && !!picked.length && !error
+  const canStart = apps?.some((app) => app.file === selected) && !!picked.length && !error
   return (
     <Editor
       wide
@@ -274,8 +274,8 @@ function Details({ report, onClose }) {
   )
 }
 
-export function Checks({ phones, me, notify, refresh }) {
-  const [modal, setModal] = useState()
+export function Checks({ phones, me, notify, refresh, initialFile }) {
+  const [modal, setModal] = useState(initialFile ? { action: 'new', file: initialFile } : null)
   const [data, error, reload] = useData('checks', 3000)
   const [stopping, setStopping] = useState(null)
   const current = data?.reports.find((r) => r.state === 'running')
@@ -398,9 +398,15 @@ export function Checks({ phones, me, notify, refresh }) {
           </article>
         )
       })}
-      {modal?.action === 'new' && (
+      {modal?.action === 'new' && current && (
+        <Modal title="Уже идёт проверка" onClose={close}>
+          Дождитесь окончания текущей проверки, чтобы запустить следующую.
+        </Modal>
+      )}
+      {modal?.action === 'new' && data && !current && (
         <StartCheck
           me={me}
+          initialFile={modal.file}
           variants={data.variants}
           onClose={close}
           onStart={(body) => mutate(body, 'Проверка запущена')}

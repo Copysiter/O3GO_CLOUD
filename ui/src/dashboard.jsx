@@ -9,7 +9,8 @@ import {
   LayoutTemplate,
   PackagePlus,
   RotateCw,
-  SquareCheck,
+  CheckCheck,
+  TriangleAlert,
 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
@@ -48,16 +49,19 @@ import {
 import { IconButton, PhoneStatus, PhoneThumb, Segment } from './controls'
 import { Button } from './ui/button'
 import { status as checkStatus } from './resources'
-import { api, command, stateName } from './api'
+import { api, command, stateName, stateText } from './api'
 import { Preview } from './screen'
 
 function graph(values, color) {
-  const max = Math.max(0.1, ...values)
+  if (!values.length) return <span />
+  // Keep the trace centred even when load barely changes. Don't amplify small fluctuations.
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const range = Math.max(0.1, max - min, max * 0.45)
   const points = values.map((v, i) => [
     values.length === 1 ? 122 : 2 + (i * 120) / (values.length - 1),
-    27 - (v / max) * 22,
+    15 - ((v - (max + min) / 2) / range) * 23,
   ])
-  if (!points.length) return <span />
   // A horizontal tangent at each sample rounds the line without inventing peaks.
   const path = points.reduce((path, [x, y], i) => {
     if (!i) return 'M' + x + ' ' + y
@@ -66,7 +70,13 @@ function graph(values, color) {
     return path + ' C' + (prevX + dx) + ' ' + prevY + ' ' + (x - dx) + ' ' + y + ' ' + x + ' ' + y
   }, '')
   return (
-    <svg viewBox="0 0 124 30" className="spark" preserveAspectRatio="none" style={{ color }} aria-hidden>
+    <svg
+      viewBox="0 0 124 30"
+      className="spark -translate-y-px self-center"
+      preserveAspectRatio="none"
+      style={{ color }}
+      aria-hidden
+    >
       <path d={path + ' V30 H' + points[0][0] + ' Z'} fill="currentColor" opacity=".085" />
       <path
         d={path}
@@ -266,40 +276,17 @@ function ProxyButton({ p, actions, compact = false }) {
     </button>
   )
 }
-function stateText(p) {
-  return p.archiving
-    ? 'Архивация'
-    : p.lease
-      ? 'Аренда · ' + p.lease.key
-      : p.checking
-        ? 'Проверка'
-        : p.wanted && p.state !== 'running'
-          ? 'В очереди'
-          : p.state === 'running' && p.ready === false
-            ? 'Загрузка Android'
-            : stateName[p.state] || p.state
-}
-function CardDetail({ p, detail, groupColor, showGroup }) {
+function PhoneFlags({ p }) {
+  if (!p.lease && !p.idle && !p.root) return null
   return (
-    <div className="device-detail" title={detail}>
-      {p.problem ? (
-        <span className="truncate text-destructive">{p.problem}</span>
-      ) : p.group ? (
-        <button className="row" onClick={() => showGroup(p.group)} aria-label={'Показать группу ' + p.group}>
-          <i className="group-mark" style={{ background: groupColor }} />
-          <span className="truncate">{p.group}</span>
-        </button>
-      ) : (
-        <span className="truncate">Без группы</span>
-      )}
-      <span className="flex-1" />
+    <span className="inline-flex shrink-0 items-center gap-2 text-muted-foreground max-sm:gap-1 [&_svg]:size-3.5">
       {p.lease && (
         <span title={'Бронь API · ' + p.lease.key}>
           <LockKeyhole aria-label="Бронь API" />
         </span>
       )}
       {!!p.idle && (
-        <span title={'Автовыключение через ' + p.idle + ' мин'}>
+        <span title={'Автовыключение после ' + p.idle + ' мин бездействия'}>
           <Clock aria-label="Автовыключение" />
         </span>
       )}
@@ -308,6 +295,22 @@ function CardDetail({ p, detail, groupColor, showGroup }) {
           <ShieldCheck aria-label="Root" />
         </span>
       )}
+    </span>
+  )
+}
+function CardDetail({ p, detail, groupColor, showGroup }) {
+  return (
+    <div className="device-detail" title={detail}>
+      {p.group ? (
+        <button className="row" onClick={() => showGroup(p.group)} aria-label={'Показать группу ' + p.group}>
+          <i className="group-mark" style={{ background: groupColor }} />
+          <span className="truncate">{p.group}</span>
+        </button>
+      ) : (
+        <span className="truncate">Без группы</span>
+      )}
+      <span className="flex-1" />
+      <PhoneFlags p={p} />
     </div>
   )
 }
@@ -329,14 +332,7 @@ function Card({ p, actions: a, paused, tiles, groupColor, showGroup }) {
     p.problem ||
     (pending
       ? stateText(p)
-      : [
-          p.group,
-          p.tags?.join(', '),
-          p.load && p.load.cpu + '% · ' + p.load.memory,
-          p.conditions_text?.join(', '),
-        ]
-          .filter(Boolean)
-          .join(' · '))
+      : [p.group, p.tags?.join(', '), p.conditions_text?.join(', ')].filter(Boolean).join(' · '))
   return (
     <article className="panel phone-card" data-phone={p.name} data-selected={selected}>
       <div className="row device-top h-[2.8125rem] justify-between pl-1">
@@ -356,7 +352,7 @@ function Card({ p, actions: a, paused, tiles, groupColor, showGroup }) {
             .join(' · ')}
           onClick={select}
         >
-          <span className={'dot ' + (active ? 'online' : '')} />
+          {!a.selecting && <span className={'dot ' + (active ? 'online' : '')} />}
           <span className="truncate">{p.title || p.name}</span>
         </button>
         {working ? <LoaderCircle className="mr-1 animate-spin" /> : <Operations p={p} actions={a} />}
@@ -378,21 +374,19 @@ function Card({ p, actions: a, paused, tiles, groupColor, showGroup }) {
       )}
       <div className="row device-bottom h-[2.625rem] justify-between px-0.5 text-xs text-sub max-[500px]:text-[11px]">
         <span className="shrink-0">Android {p.android}</span>
-        <ProxyButton p={p} actions={a} compact={!tiles} />
+        <ProxyButton p={p} actions={a} compact />
       </div>
-      {!tiles ? (
-        <CardDetail {...{ p, detail, groupColor, showGroup }} />
-      ) : (
-        detail && (
-          <div title={detail} className={'phone-summary' + (p.problem ? ' issue' : '')}>
-            {detail}
-          </div>
-        )
+      {p.problem && (
+        <div className="row mb-2 text-xs text-destructive" title={p.problem}>
+          <TriangleAlert className="size-3.5" />
+          <span className="truncate">{p.problem}</span>
+        </div>
       )}
+      <CardDetail {...{ p, detail, groupColor, showGroup }} />
     </article>
   )
 }
-function PhoneList({ list, actions: a }) {
+function PhoneList({ list, actions: a, groups }) {
   const { names, setNames } = a
   const available = list.filter((p) => !a.busy.has(p.name))
   const chosen = available.filter((p) => names.includes(p.name))
@@ -417,18 +411,21 @@ function PhoneList({ list, actions: a }) {
             const disabled = working || (!active && (p.wanted || !a.can('control')))
             const open = () => (active ? a.open(p) : a.power([p], true))
             const info = [p.group, p.tags?.join(', ')].filter(Boolean).join(' · ') || 'Без группы'
-            const status = p.problem || (p.lease ? 'Бронь API · ' + p.lease.key : p.conditions_text || p.note)
-            const options = [p.google && 'Google', p.root && 'Root'].filter(Boolean).join(' · ')
+            const status =
+              p.problem || (p.lease ? 'Бронь API · ' + p.lease.key : p.conditions_text?.join(', ') || p.note)
+            const load = active && p.load ? p.load.cpu + '% · ' + p.load.memory : ''
             const label = active ? 'Открыть' : disabled ? stateText(p) : 'Включить'
             return (
               <tr key={p.name} data-phone={p.name} data-selected={names.includes(p.name)}>
                 <td className="check-col">
-                  <Checkbox
-                    aria-label={'Выбрать ' + (p.title || p.name)}
-                    checked={names.includes(p.name)}
-                    disabled={working}
-                    onCheckedChange={() => a.toggle(p.name)}
-                  />
+                  {a.canSelect && (
+                    <Checkbox
+                      aria-label={'Выбрать ' + (p.title || p.name)}
+                      checked={names.includes(p.name)}
+                      disabled={working}
+                      onCheckedChange={() => a.toggle(p.name)}
+                    />
+                  )}
                 </td>
                 <td>
                   <button
@@ -439,16 +436,31 @@ function PhoneList({ list, actions: a }) {
                     aria-label={label + ' ' + (p.title || p.name)}
                   >
                     <PhoneThumb active={active} />
-                    <span className="truncate">
-                      {p.title || p.name}
-                      <small className="line2 truncate" title={info}>
-                        {info}
-                      </small>
+                    <span className="min-w-0">
+                      <span className="block truncate">{p.title || p.name}</span>
+                      <span className="line2 flex! items-center gap-1.5" title={info}>
+                        {p.group && (
+                          <i
+                            className="size-1.5 shrink-0 rounded-full"
+                            style={{ background: groups.get(p.group)?.color }}
+                          />
+                        )}
+                        <span className="truncate">{info}</span>
+                        <PhoneFlags p={p} />
+                      </span>
                     </span>
                   </button>
                 </td>
                 <td>
                   <PhoneStatus active={active}>{p.lease ? stateName[p.state] : stateText(p)}</PhoneStatus>
+                  {load && !status && (
+                    <small
+                      className="line2 truncate min-[1231px]:hidden! max-[725px]:hidden!"
+                      title="CPU / ОЗУ"
+                    >
+                      {load}
+                    </small>
+                  )}
                   {status && (
                     <small className="line2 truncate" title={status}>
                       {status}
@@ -457,13 +469,13 @@ function PhoneList({ list, actions: a }) {
                 </td>
                 <td className="phone-os">
                   Android {p.android}
-                  {options && <small className="line2">{options}</small>}
+                  {p.google && <small className="line2">Google</small>}
                 </td>
                 <td className="proxy-col">
                   {working ? '—' : <ProxyButton p={p} actions={a} />}
                   {p.proxy && p.seen?.ip && <small className="line2">{p.seen.ip}</small>}
                 </td>
-                <td className="load-col">{active && p.load ? p.load.cpu + '% · ' + p.load.memory : '—'}</td>
+                <td className="load-col">{load || '—'}</td>
                 <td>
                   <div className="row justify-end">
                     {!working && (
@@ -543,19 +555,6 @@ export function Devices({
       <div className="row page-title justify-between">
         <h1>Телефоны</h1>
         <div className="row title-actions">
-          {canSelect && layout === 'grid' && (
-            <button
-              type="button"
-              className="row pick-phones"
-              aria-pressed={actions.selecting}
-              title={actions.selecting ? 'Снять выделение' : 'Выбрать телефоны для групповых действий'}
-              aria-label={actions.selecting ? 'Готово' : 'Выбрать'}
-              onClick={() => (actions.selecting ? clear() : setSelecting(true))}
-            >
-              <SquareCheck />
-              <span>{actions.selecting ? 'Готово' : 'Выбрать'}</span>
-            </button>
-          )}
           {actions.can('create') && (
             <Button variant="primary" icon={Plus} disabled={offline} onClick={() => actions.form('create')}>
               Создать телефон
@@ -607,7 +606,27 @@ export function Devices({
             className={'size-9 border border-input ' + (active ? 'bg-accent text-blue' : '')}
             onClick={() => actions.form('filters')}
           />
-          <IconButton icon={RotateCw} label="Обновить телефоны" onClick={() => actions.refresh()} />
+          {canSelect && (
+            <IconButton
+              icon={CheckCheck}
+              className="size-9 border border-input aria-pressed:bg-accent aria-pressed:text-blue"
+              aria-pressed={actions.selecting}
+              title={
+                actions.selecting
+                  ? 'Снять выделение'
+                  : layout === 'list'
+                    ? 'Выбрать все доступные телефоны'
+                    : 'Выбрать телефоны для групповых действий'
+              }
+              label={actions.selecting ? 'Готово' : 'Выбрать'}
+              disabled={!actions.selecting && !available.length}
+              onClick={() => {
+                if (actions.selecting) clear()
+                else if (layout === 'list') setNames(available.map((p) => p.name))
+                else setSelecting(true)
+              }}
+            />
+          )}
           <Segment
             className="ml-1"
             items={[
@@ -641,7 +660,7 @@ export function Devices({
           <Button onClick={reset}>Сбросить фильтры</Button>
         </Empty>
       ) : layout === 'list' ? (
-        <PhoneList list={list} actions={actions} />
+        <PhoneList list={list} actions={actions} groups={groups} />
       ) : (
         <div className="fleet">
           {list.map((p) => (

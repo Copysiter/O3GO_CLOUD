@@ -46,6 +46,19 @@ export const stateName = {
   paused: 'Пауза',
   dead: 'Остановлен',
 }
+export function stateText(p) {
+  return p.archiving
+    ? 'Архивация'
+    : p.lease
+      ? 'Аренда · ' + p.lease.key
+      : p.checking
+        ? 'Проверка'
+        : p.wanted && p.state !== 'running'
+          ? 'В очереди'
+          : p.state === 'running' && p.ready === false
+            ? 'Загрузка Android'
+            : stateName[p.state] || p.state
+}
 export const streamModes = [
   ['fast', 'Быстрее'],
   ['auto', 'Авто'],

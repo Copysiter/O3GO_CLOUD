@@ -1,10 +1,16 @@
 """APK files and sets of APKs kept on the server, to install on any number of phones."""
+import os
 import re
 import shutil
+import stat
+import struct
 import tempfile
 import zipfile
+import zlib
+from functools import lru_cache
 from pathlib import Path
 
+import device
 from device import adb
 from proxies import UserError
 
@@ -73,13 +79,148 @@ def add(file, uploaded):
             raise UserError("Файл с таким именем уже есть в библиотеке")
 
 
-def listing():
+def _package_id(xml):
+    """Read the root package attribute of a compiled Android XML manifest."""
+    def word(offset):
+        return struct.unpack_from("<I", xml, offset)[0]
+
+    def string(index):
+        if index >= count:
+            raise ValueError("invalid string index")
+        pos = strings + word(offsets + 4 * index)
+        if utf8:
+            # UTF-16 character count followed by UTF-8 byte count.
+            pos += 2 if xml[pos] & 128 else 1
+            length = xml[pos]
+            pos += 1
+            if length & 128:
+                length = ((length & 127) << 8) | xml[pos]
+                pos += 1
+            return xml[pos:pos + length].decode("utf-8")
+        length = struct.unpack_from("<H", xml, pos)[0]
+        # Package identifiers and attribute names are short.
+        if length >= 32768:
+            raise ValueError("oversized string")
+        return xml[pos + 2:pos + 2 + length * 2].decode("utf-16le")
+
+    if xml[:4] != b"\x03\x00\x08\x00":
+        return None
+    pos, count = 8, 0
+    while pos < len(xml):
+        kind, header, size = struct.unpack_from("<HHI", xml, pos)
+        if not 8 <= header <= size <= len(xml) - pos:
+            return None
+        if kind == 1:  # RES_STRING_POOL_TYPE
+            offsets, count = pos + header, word(pos + 8)
+            utf8 = word(pos + 16) & 0x100
+            strings = pos + word(pos + 20)
+        elif kind == 0x102:  # RES_XML_START_ELEMENT_TYPE
+            tag = pos + header
+            if string(word(tag + 4)) != "manifest":
+                return None
+            start, stride, total = struct.unpack_from("<HHH", xml, tag + 8)
+            if stride < 20 or header + start + stride * total > size:
+                return None
+            for i in range(total):
+                attr = tag + start + i * stride
+                if word(attr) == 0xffffffff and string(word(attr + 4)) == "package":
+                    raw = word(attr + 8)
+                    name = string(word(attr + 16) if raw == 0xffffffff else raw)
+                    return name if re.fullmatch(r"[A-Za-z][A-Za-z0-9._]{0,254}", name) else None
+            break
+        pos += size
+    return None
+
+
+@lru_cache(maxsize=256)
+def _package(path, base, modified):
+    def read(apk):
+        with apk.open("AndroidManifest.xml") as manifest:
+            return _package_id(manifest.read(4 << 20))
+
+    try:
+        with zipfile.ZipFile(path) as z:
+            if not base:
+                return read(z)
+            with z.open(base) as part, zipfile.ZipFile(part) as apk:
+                return read(apk)
+    except (OSError, KeyError, ValueError, IndexError, struct.error, zipfile.BadZipFile, zlib.error, RuntimeError, EOFError):
+        # A missing or unreadable manifest must not turn into a false zero.
+        return None
+
+
+def _data_dir(name, subdir):
+    """Open one directory in the phone's /data tree without following guest symlinks."""
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW
+    folder = os.open(device.DATA / name, flags)
+    try:
+        return os.open(subdir, flags, dir_fd=folder)
+    finally:
+        os.close(folder)
+
+
+def _packages(name):
+    """Android maintains packages.list on disk, including while powered off."""
+    try:
+        system = _data_dir(name, "system")
+        try:
+            fd = os.open("packages.list", os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=system)
+        finally:
+            os.close(system)
+        with os.fdopen(fd, "rb") as f:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 4 << 20:
+                return None
+            return {line.partition(b" ")[0].decode("ascii") for line in f.read(4 << 20).splitlines() if b" " in line} or None
+    except (OSError, ValueError):
+        return None
+
+
+def installed(name):
+    """Only packages with code in /data/app. Match Android's package list to
+    exclude leftovers and temporary files. Android 11+ uses an extra ~~ directory.
+    """
+    packages = _packages(name)
+    if packages is None:
+        return None
+
+    def scan(folder, top):
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    if not entry.is_dir(follow_symlinks=False):
+                        continue
+                    if top and entry.name.startswith("~~"):
+                        child = os.open(entry.name, os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=folder)
+                        yield from scan(child, False)
+                    else:
+                        yield entry.name.partition("-")[0]
+        finally:
+            os.close(folder)
+
+    try:
+        return sorted(packages.intersection(scan(_data_dir(name, "app"), True)))
+    except OSError:
+        return None
+
+
+def listing(phones=None):
     files = sorted((p for p in DIR.glob("*") if NAME.fullmatch(p.name)), key=lambda p: p.name.lower()) if DIR.exists() else []
     result = []
+    packages = {p["name"]: _packages(p["name"]) for p in phones or []} if files else {}
     for p in files:
         parts, cpus = look(p)
-        result.append({"file": p.name, "size": p.stat().st_size, "time": int(p.stat().st_mtime),
-                       "cpus": cpus, "parts": len(parts or [1])})
+        info = p.stat()
+        item = {"file": p.name, "size": info.st_size, "time": int(info.st_mtime),
+                "cpus": cpus, "parts": len(parts or [1])}
+        if phones is not None:
+            base = parts and next((n for n in parts if Path(n).name.lower() in ("base.apk", "base-master.apk")), parts[0])
+            package = _package(p, base, info.st_mtime_ns)
+            item["package"] = package
+            if package:
+                item["installed"] = [name for name, ids in packages.items() if ids and package in ids]
+                item["unreadable"] = sum(ids is None for ids in packages.values())
+        result.append(item)
     return result
 
 

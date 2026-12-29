@@ -28,17 +28,12 @@
   font-size: 0.8rem;
   line-height: 1.55;
 }
-.resource .actions,
-.action-strip {
+.resource .actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
   max-width: 100%;
-}
-.action-strip {
-  margin-bottom: 16px;
-  justify-content: space-between;
 }
 .resource .iconbox {
   background: var(--soft);
@@ -57,18 +52,6 @@
   outline: 1.5px solid var(--blue);
   outline-offset: -1px;
 }
-.workspace .phone-summary {
-  font-size: 0.72rem;
-  color: var(--dim);
-  margin: -1px 3px 9px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.workspace .phone-summary.issue {
-  color: var(--danger);
-}
-
 .device-detail {
   display: flex;
   align-items: center;
@@ -91,10 +74,6 @@
   height: 6px;
   margin: 0;
 }
-.device-detail svg.lucide {
-  width: 14px;
-  height: 14px;
-}
 @media (max-height: 810px), (max-width: 610px) {
   .device-detail {
     min-height: 32px;
@@ -104,10 +83,6 @@
   .device-detail {
     gap: 5px;
     font-size: 11px;
-  }
-  .device-detail svg.lucide {
-    width: 13px;
-    height: 13px;
   }
 }
 
@@ -529,12 +504,6 @@ textarea.control.multiline {
     min-height: 36px;
     font-size: 13px;
   }
-  .workspace .controls > .row {
-    flex-wrap: wrap;
-  }
-  .workspace .controls .search {
-    min-width: 95px;
-  }
   .workspace .filters .tab {
     padding-inline: 7px !important;
   }
@@ -584,7 +553,7 @@ textarea.control.multiline {
 }
 @media (max-width: 725px) {
   .workspace .controls {
-    flex-direction: column;
+    flex-flow: column nowrap;
     align-items: stretch;
   }
   .workspace .controls .search {
@@ -596,10 +565,6 @@ textarea.control.multiline {
   :root[data-scale] .workspace .fleet {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
-  }
-  :root[data-scale='large'] .workspace .summary {
-    padding-block: 13px;
-    row-gap: 14px;
   }
   :root[data-scale='large'] .workspace .title-actions .btn {
     font-size: 12px;

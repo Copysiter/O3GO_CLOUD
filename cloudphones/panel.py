@@ -66,7 +66,7 @@ ACTION_PERM = {"start": "control", "stop": "control", "restart": "control", "log
                "code": "view", "record": "control", "swipe": "control", "tap": "control",
                "key": "control", "tap_text": "control", "text": "control", "url": "control",
                "accessibility": "settings", "heartbeat": "control", "clear": "apps",
-               "connect": "control", "apps": "control"}
+               "connect": "control", "apps": "control", "open_app": "control"}
 
 # Only known action identifiers are recorded. Request fields may contain secrets.
 NOISY = {"tap", "swipe", "key", "heartbeat", "connect"}
@@ -598,6 +598,14 @@ def act(name, body):
             raise UserError(str(e))
     elif kind == "install":
         library.install(name, str(body["file"]))
+    elif kind == "open_app":
+        package = str(body.get("package", ""))
+        if not api.PACKAGE.fullmatch(package) or {"package": package} not in installed_apps(name):
+            raise UserError("Такого приложения на телефоне нет")
+        try:
+            api.open_app(name, package)
+        except api.ApiError as e:
+            raise UserError(str(e))
     elif kind == "clear":
         clear_app(name, str(body["package"]))
     elif kind == "check":
@@ -810,6 +818,19 @@ class Handler(BaseHTTPRequestHandler):
             with device.lock(m[1]):
                 available(m[1])
                 return self.files(m[1])
+        if self.path == "/api/apps?phones=1":
+            self.need("apps")
+            self.need("view")
+            return self.reply(200, library.listing(phones()))
+        if self.path == "/api/installed":
+            self.need("apps")
+            self.need("view")
+            result = {}
+            for phone in phones():
+                name = phone["name"]
+                packages = library.installed(name)
+                result[name] = None if packages is None else [p for p in packages if p not in HELPERS]
+            return self.reply(200, result)
         if self.path == "/api/apps":
             if not set(self.who["perms"]).intersection(("checks", "apps", "view")):
                 raise Forbidden()
@@ -1071,6 +1092,8 @@ class Handler(BaseHTTPRequestHandler):
             if action not in ACTION_PERM:
                 raise UserError("Неизвестная команда")
             self.need(ACTION_PERM[action])
+            if action == "open_app":
+                self.need("apps")
             if action == "meta" and "connection" in body:
                 self.need("proxy")
             name = m[1]

@@ -1,23 +1,25 @@
 import { useState, useEffect, useCallback } from 'react'
 import {
+  Box,
   CloudUpload,
   Folder,
   Info,
   X,
-  PackageCheck,
   Plus,
   Trash2,
-  Box,
-  KeyRound,
-  ScrollText,
-  CalendarClock,
+  Search,
   LayoutTemplate,
   Copy,
   RefreshCw,
 } from 'lucide-react'
+import { Catalog, InstalledList, appName } from './catalog'
+import { ApiEntries, Endpoint, rights } from './api-views'
+import { dt, size } from './format'
 import { Button } from './ui/button'
 import { Choice, Field, IconButton, Message, Modal, Toggle } from './controls'
-import { api, command } from './api'
+import { api } from './api'
+
+export { dt, size }
 
 export async function eachLimit(items, task) {
   let cursor = 0
@@ -61,9 +63,6 @@ export function useData(path, delay = 0) {
   }, [path, revision, delay])
   return [value, error, reload]
 }
-export const dt = (t) =>
-  t ? new Date(t * 1000).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : '—'
-export const size = (n) => (n < 1048576 ? Math.ceil(n / 1024) + ' КБ' : (n / 1048576).toFixed(1) + ' МБ')
 function apkIssues(files, existing = []) {
   const names = new Set(existing.map((x) => x.file.toLowerCase()))
   return files.map((file) => {
@@ -283,53 +282,88 @@ export function TargetList({ phones, names, setNames }) {
     </div>
   )
 }
-export function Installed({ phones }) {
-  const [selected, select] = useState('')
-  const online = phones.filter((p) => p.state === 'running' && !p.lease && !p.archiving && !p.checking)
-  const name = online.find((p) => p.name === selected)?.name || online[0]?.name
-  if (!name)
-    return <p className="panel p-8 text-center text-sub">Включите телефон, чтобы увидеть его приложения.</p>
+function ResourceSearch({ filter, search, reload, placeholder, count }) {
   return (
-    <section className="grid gap-4">
-      <Choice
-        label="Телефон"
-        value={name}
-        onChange={select}
-        options={online.map((p) => [p.name, p.title || p.name])}
-      />
-      <Packages key={name} name={name} />
-    </section>
+    <div className="row mb-4">
+      <div className="search h-10! min-w-0 w-full! max-w-sm text-[14px]">
+        <Search />
+        <input
+          id="query"
+          type="search"
+          aria-label="Поиск по разделу"
+          placeholder={placeholder}
+          value={filter}
+          onChange={(e) => search(e.target.value)}
+        />
+      </div>
+      <IconButton label="Обновить список" icon={RefreshCw} onClick={reload} />
+      {count != null && (
+        <span className="ml-auto shrink-0 text-[13px] text-muted-foreground max-sm:hidden">
+          {filter.trim() ? 'Найдено' : 'Всего'} {count}
+        </span>
+      )}
+    </div>
   )
 }
 
-function Packages({ name }) {
-  const [items, error, reload] = useData('phones/' + encodeURIComponent(name) + '/installed')
-  const [query, search] = useState('')
-  const matches = items?.filter((item) => item.package.toLowerCase().includes(query.trim().toLowerCase()))
+export function Installed({ phones, actions, run }) {
+  const [inventory, error, reload] = useData('installed')
+  const [library] = useData('apps?phones=1')
+  const [filter, search] = useState('')
+  const [live, setLive] = useState({})
+  const [loading, setLoading] = useState('')
+  const names = new Map((library || []).filter((x) => x.package).map((x) => [x.package, appName(x.file)]))
+  const needle = filter.trim().toLocaleLowerCase('ru')
+  const list = phones
+    .map((p) => {
+      const packages = live[p.name] ?? inventory?.[p.name]
+      return { phone: p, packages }
+    })
+    .filter(({ phone: p, packages }) =>
+      [p.name, p.title, p.group, ...(packages || []).flatMap((id) => [id, names.get(id)])]
+        .join(' ')
+        .toLocaleLowerCase('ru')
+        .includes(needle)
+    )
+  const refresh = () => {
+    setLive({})
+    reload()
+  }
+  async function read(p) {
+    setLoading(p.name)
+    try {
+      const result = await api('phones/' + encodeURIComponent(p.name) + '/installed')
+      setLive((old) => ({ ...old, [p.name]: result.map((x) => x.package) }))
+    } catch (e) {
+      actions.notify(e.message, true)
+    } finally {
+      setLoading('')
+    }
+  }
+  async function launch(p, id) {
+    try {
+      await run(p, 'open_app', { package: id })
+      actions.open(p)
+    } catch (e) {
+      actions.notify(e.message, true)
+    }
+  }
   return (
     <>
-      <div className="row">
-        <input
-          type="search"
-          aria-label="Поиск по пакетам"
-          placeholder="Поиск по пакетам"
-          className="control"
-          value={query}
-          onChange={(e) => search(e.target.value)}
-        />
-        <IconButton label="Обновить список" icon={RefreshCw} onClick={reload} />
-      </div>
-      <Message error={!!error}>{error || (!items ? 'Загружаем приложения…' : '')}</Message>
-      <div className="fleet-rows">
-        {!error && matches?.length === 0 && (
-          <p className="panel p-8 text-center text-sub">
-            {query ? 'Совпадений нет' : 'На телефоне нет пользовательских приложений.'}
-          </p>
-        )}
-        {matches?.map((item) => (
-          <Row key={item.package} icon={PackageCheck} title={item.package} detail={name} />
+      <ResourceSearch
+        filter={filter}
+        search={search}
+        reload={refresh}
+        placeholder="Телефон или приложение"
+        count={inventory && list.length}
+      />
+      <Message error={!!error}>{error || (!inventory ? 'Загружаем приложения…' : '')}</Message>
+      {inventory &&
+        (list.length ? (
+          <InstalledList {...{ list, names, launch, actions, read, loading, refresh }} />
+        ) : (
+          <p className="panel p-8 text-center text-sub">{needle ? 'Совпадений нет' : 'Пока нет телефонов'}</p>
         ))}
-      </div>
     </>
   )
 }
@@ -339,7 +373,6 @@ export const status = (x) =>
     : x?.ip
       ? [x.ip, x.country, x.changes ? 'IP меняется' : '', dt(x.time)].filter(Boolean).join(' · ')
       : 'Проверки ещё не было'
-const rights = { view: 'Просмотр', control: 'Управление', create: 'Управление и создание' }
 const info = {
   apps: ['Загрузить приложение', 'Загрузите приложение для проверки и установки на телефоны.'],
   keys: ['Создать ключ', 'Создайте отдельный ключ для каждой программы.'],
@@ -347,67 +380,114 @@ const info = {
   requests: ['', 'Здесь появятся обращения программ к API.'],
   templates: ['Новый шаблон', 'Выберите существующий телефон и сохраните его настройки.'],
 }
-export function Resources({ page, phones, can, form, notify, refresh }) {
+export function Resources({ page, title, navigate, phones, can, form, notify, refresh }) {
   const keys = ['keys', 'leases', 'requests'].includes(page)
   const path = keys ? 'keys' : page
-  const [data, error, reload] = useData(path, keys ? 10000 : 0)
+  const library = page === 'apps'
+  const [data, error, reload] = useData(library && can('apps') ? 'apps?phones=1' : path, keys ? 10000 : 0)
   const [modal, edit] = useState(null),
     [secret, reveal] = useState(''),
     [filter, search] = useState('')
   const [add, empty] = info[page],
     allow = page === 'apps' ? can('apps') : page === 'templates' ? can('settings') : true
   const rows = (keys ? data?.[page === 'requests' ? 'journal' : page] : data) || []
-  const filtered = rows.filter((x) => JSON.stringify(x).toLowerCase().includes(filter.toLowerCase().trim()))
+  const needle = filter.toLocaleLowerCase('ru').trim()
+  const filtered = rows.filter((x) =>
+    [
+      x.file,
+      library ? appName(x.file) : '',
+      x.package,
+      x.cpus,
+      x.name,
+      x.title,
+      x.grp,
+      x.group,
+      x.phone,
+      x.key,
+      x.action,
+      x.detail,
+      x.result,
+      rights[x.rights],
+      x.tags,
+      x.apps,
+      x.android,
+    ]
+      .join(' ')
+      .toLocaleLowerCase('ru')
+      .includes(needle)
+  )
   const mutate = async (body) => {
     const answer = await api(path, body)
     reload()
     if (answer.key) reveal(answer.key)
     if (body.release || body.revoke) refresh()
   }
-  const remove = (key, label, action = 'remove') => (
+  const remove = (key, label) => (
     <IconButton
       icon={Trash2}
-      label={(action === 'revoke' ? 'Отозвать ' : 'Удалить ') + label}
-      onClick={() => edit({ action, key, label })}
+      label={'Удалить ' + label}
+      onClick={() => edit({ action: 'remove', key, label })}
     />
   )
   const close = () => edit(null)
   return (
     <>
-      <div className="action-strip">
-        <div className="row">
-          <input
-            className="control max-w-[50vw]"
-            type="search"
-            aria-label="Поиск по разделу"
-            placeholder="Поиск"
-            value={filter}
-            onChange={(e) => search(e.target.value)}
-          />
-          <IconButton label="Обновить список" icon={RefreshCw} onClick={reload} />
-        </div>
+      <div className="row page-title justify-between">
+        <h1>{title}</h1>
         {add && allow && (
           <Button
             variant="primary"
             icon={Plus}
+            aria-label={add}
             disabled={page === 'templates' && !phones.length}
             onClick={() => (page === 'templates' ? form('template', phones[0], reload) : edit({ new: true }))}
           >
-            {add}
+            {library ? (
+              <>
+                <span className="max-sm:hidden">{add}</span>
+                <span className="sm:hidden">Загрузить</span>
+              </>
+            ) : (
+              add
+            )}
           </Button>
         )}
       </div>
+      {page === 'keys' && data?.endpoint && (
+        <Endpoint
+          address={data.endpoint}
+          notify={notify}
+          docs={can('view') ? () => navigate('doc', '', 'doc-08-api') : null}
+        />
+      )}
+      <ResourceSearch
+        filter={filter}
+        search={search}
+        reload={reload}
+        placeholder={library ? 'Поиск по файлу или пакету' : 'Поиск'}
+        count={data && filtered.length}
+      />
       <Message error={!!error}>{error || (!data ? 'Загружаем данные…' : '')}</Message>
       <div className="fleet-rows">
         {data && !filtered.length && (
           <p className="panel p-8 text-center text-sub">{filter ? 'Совпадений нет' : empty}</p>
         )}
-        {filtered.map((x, i) => {
-          const key = x.id || x.file || i
-          if (page === 'templates')
+        {!!filtered.length && library && (
+          <Catalog
+            apps={filtered}
+            phones={phones}
+            can={can}
+            install={(file) => form('install', null, { file, reload })}
+            check={(file) => navigate('checks', '', file)}
+            remove={(file) => edit({ action: 'remove', key: file, label: file })}
+          />
+        )}
+        {!!filtered.length && keys && <ApiEntries page={page} items={filtered} edit={edit} />}
+        {page === 'templates' &&
+          filtered.map((x) => {
             return (
               <Row
-                key={key}
+                key={x.id}
                 icon={LayoutTemplate}
                 title={x.title}
                 detail={[
@@ -428,73 +508,7 @@ export function Resources({ page, phones, can, form, notify, refresh }) {
                 {allow && remove(x.id, x.title)}
               </Row>
             )
-          if (page === 'apps')
-            return (
-              <Row
-                key={key}
-                icon={Box}
-                title={x.file}
-                detail={[
-                  size(x.size),
-                  dt(x.time),
-                  x.cpus.join(', ') || 'Все архитектуры',
-                  x.parts > 1 && x.parts + ' частей',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              >
-                {allow && (
-                  <>
-                    <Button onClick={() => form('install', null, x.file)}>Установить</Button>
-                    {remove(x.file, x.file)}
-                  </>
-                )}
-              </Row>
-            )
-          if (page === 'keys')
-            return (
-              <Row
-                key={key}
-                icon={KeyRound}
-                title={x.name}
-                detail={[
-                  rights[x.rights],
-                  x.grp || 'Все группы',
-                  'Лимит ' + x.phones,
-                  'Последний вызов ' + dt(x.used),
-                ].join(' · ')}
-              >
-                {remove(x.id, x.name, 'revoke')}
-              </Row>
-            )
-          if (page === 'leases')
-            return (
-              <Row
-                key={key}
-                icon={CalendarClock}
-                title={x.phone}
-                detail={x.key + ' · до ' + dt(x.until) + (x.temporary ? ' · Разовый телефон' : '')}
-              >
-                <Button
-                  onClick={() =>
-                    edit({ action: 'release', key: x.id, label: x.phone, temporary: x.temporary })
-                  }
-                >
-                  Освободить
-                </Button>
-              </Row>
-            )
-          if (page === 'requests')
-            return (
-              <Row
-                key={i}
-                icon={ScrollText}
-                title={[x.key, x.phone, x.action].filter(Boolean).join(' · ')}
-                detail={[dt(x.time), x.detail, x.result].filter(Boolean).join(' · ')}
-              />
-            )
-          return null
-        })}
+          })}
       </div>
       {modal &&
         (modal.action ? (

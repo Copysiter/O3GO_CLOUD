@@ -23,6 +23,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
+import { Records, Record, Cell, RecordActions } from './records'
 import { Button } from './ui/button'
 import {
   DropdownMenu,
@@ -481,73 +482,99 @@ function UserList({ data, me, open }) {
           placeholder="Найти по имени или логину"
         />
       </div>
-      <section className="panel account-list">
-        <div className="account-line account-head">
-          <span>Пользователь</span>
-          <span>Роль</span>
-          <span>Доступ</span>
-          <span>Последний вход</span>
-        </div>
-        {users.map((user) => {
-          const mine = user.name === me.name
-          const role = data.roles.find((r) => r.name === user.role)
-          return (
-            <div className="account-line" key={user.name}>
-              <Identity title={user.display} subtitle={user.name + (mine ? ' · Вы' : '')} />
-              <span>
-                {role ? (
-                  <button
-                    type="button"
-                    className="role-lookup"
-                    title={'Посмотреть права роли «' + role.title + '»'}
-                    aria-haspopup="dialog"
-                    onClick={() => open('inspect', role)}
-                  >
-                    <span>{role.title}</span>
-                    <ChevronRight />
-                  </button>
-                ) : (
-                  user.role
-                )}
-              </span>
-              <span
-                className={user.enabled ? (user.must_change ? 'text-sub' : 'text-good') : 'text-destructive'}
-              >
-                {!user.enabled ? 'Заблокирован' : user.must_change ? 'Временный пароль' : 'Активен'}
-              </span>
-              <span className="text-sub">{date(user.last_login)}</span>
-              <div className="row account-actions">
-                {mine ? (
-                  <Button variant="ghost" icon={UserRound} onClick={() => open('profile')}>
-                    Профиль
-                  </Button>
-                ) : canEdit(me, role) ? (
+      {users.length ? (
+        <Records
+          headings={['Пользователь', 'Роль', 'Доступ', 'Последний вход', 'Действия']}
+          columns="@min-[900px]/records:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1fr)_170px_155px]"
+        >
+          {users.map((user) => {
+            const mine = user.name === me.name
+            const role = data.roles.find((r) => r.name === user.role)
+            const status = !user.enabled ? 'Заблокирован' : user.must_change ? 'Временный пароль' : 'Активен'
+            return (
+              <Record
+                key={user.name}
+                identity={<Identity title={user.display} subtitle={user.name + (mine ? ' · Вы' : '')} />}
+                fields={
                   <>
-                    <IconButton
-                      icon={Pencil}
-                      label={'Изменить пользователя ' + user.name}
-                      onClick={() => open('edit', user)}
-                    />
-                    <IconButton
-                      icon={KeyRound}
-                      label={'Сбросить пароль ' + user.name}
-                      onClick={() => open('password', user)}
-                    />
-                    <IconButton
-                      icon={Trash2}
-                      label={'Удалить пользователя ' + user.name}
-                      onClick={() => open('remove', user)}
-                    />
+                    <Cell>
+                      {role ? (
+                        <button
+                          type="button"
+                          className="role-lookup"
+                          title={'Посмотреть права роли «' + role.title + '»'}
+                          aria-haspopup="dialog"
+                          onClick={() => open('inspect', role)}
+                        >
+                          <span>{role.title}</span>
+                          <ChevronRight />
+                        </button>
+                      ) : (
+                        user.role
+                      )}
+                    </Cell>
+                    <Cell className="@max-[900px]/records:justify-self-end">
+                      <span
+                        className={
+                          'tag ' +
+                          (!user.enabled ? 'text-destructive' : user.must_change ? 'level-warning' : 'online')
+                        }
+                      >
+                        {status}
+                      </span>
+                    </Cell>
+                    <Cell className="text-muted-foreground tabular-nums @max-[900px]/records:col-span-full @max-[900px]/records:flex @max-[900px]/records:justify-between @max-[900px]/records:text-[13px]">
+                      <span className="@min-[900px]/records:hidden">Последний вход</span>
+                      <span>{date(user.last_login)}</span>
+                    </Cell>
                   </>
-                ) : (
-                  <LockKeyhole aria-label="Управляет администратор" />
-                )}
-              </div>
-            </div>
-          )
-        })}
-        {!users.length && <p className="text-sub p-6 text-center">Пользователи не найдены</p>}
-      </section>
+                }
+                actions={
+                  mine ? (
+                    <Button
+                      aria-label="Профиль"
+                      variant="ghost"
+                      icon={UserRound}
+                      onClick={() => open('profile')}
+                    >
+                      <span className="@max-[400px]/records:hidden">Профиль</span>
+                    </Button>
+                  ) : canEdit(me, role) ? (
+                    <RecordActions
+                      label={'Действия с пользователем ' + user.name}
+                      items={[
+                        {
+                          text: 'Изменить пользователя ' + user.name,
+                          short: 'Изменить',
+                          icon: Pencil,
+                          onSelect: () => open('edit', user),
+                        },
+                        {
+                          text: 'Сбросить пароль ' + user.name,
+                          short: 'Сбросить пароль',
+                          icon: KeyRound,
+                          onSelect: () => open('password', user),
+                        },
+                        {
+                          text: 'Удалить пользователя ' + user.name,
+                          short: 'Удалить пользователя',
+                          icon: Trash2,
+                          danger: true,
+                          onSelect: () => open('remove', user),
+                        },
+                      ]}
+                    />
+                  ) : (
+                    <LockKeyhole aria-label="Управляет администратор" />
+                  )
+                }
+              />
+            )
+          })}
+        </Records>
+      ) : (
+        <p className="panel text-sub p-6 text-center">Пользователи не найдены</p>
+      )}
     </>
   )
 }
@@ -969,11 +996,21 @@ function AccountPage({ page, me, navigate }) {
   const Page = { users: UserList, roles: RoleList, rights: RightList, profile: Profile }[page]
   return (
     <div className="account-section">
-      <div className="page-title row justify-between flex-wrap">
+      <div className="page-title row mb-0! justify-between flex-wrap">
         <h1>{title}</h1>
         {label && data && (page !== 'rights' || me.role === 'admin') && (
           <Button variant="primary" icon={Icon} title={label} onClick={() => open('edit')}>
-            {label}
+            {page === 'users' ? (
+              <>
+                <span className="max-sm:hidden">{label}</span>
+                <span className="sm:hidden" aria-hidden>
+                  Добавить
+                </span>
+                <span className="sr-only sm:hidden">{label}</span>
+              </>
+            ) : (
+              label
+            )}
           </Button>
         )}
       </div>

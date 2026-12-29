@@ -112,7 +112,10 @@ def release(lease):
 
 
 def overview():
-    return {"keys": sql("SELECT id, name, rights, grp, phones, created, used FROM keys WHERE revoked IS NULL ORDER BY created"),
+    return {"endpoint": f"http://127.0.0.1:{PORT}/v1",
+            "keys": sql("SELECT id, name, rights, grp, phones, created, used, "
+                        "(SELECT count(*) FROM leases WHERE key=keys.id AND ended IS NULL) AS busy "
+                        "FROM keys WHERE revoked IS NULL ORDER BY created"),
             "leases": sql("SELECT l.id, k.name AS key, l.name AS phone, l.temporary, l.until FROM leases l "
                           "JOIN keys k ON k.id=l.key WHERE l.ended IS NULL ORDER BY l.created"),
             "journal": sql("SELECT time, key, phone, action, detail, result FROM journal ORDER BY id DESC LIMIT 200")}

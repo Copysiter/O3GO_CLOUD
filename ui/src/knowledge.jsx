@@ -90,10 +90,10 @@ function ArticleText({ item, articles, read }) {
   return blocks
 }
 
-export function Knowledge({ page, navigate, can, notify }) {
+export function Knowledge({ page, navigate, can, notify, initialArticle = '' }) {
   const [data, error, reload] = useData('knowledge')
   const [needle, search] = useState(''),
-    [id, pick] = useState(''),
+    [id, pick] = useState(initialArticle),
     [modal, edit] = useState(null)
   const article = useRef(null)
   const q = needle.toLowerCase().trim()

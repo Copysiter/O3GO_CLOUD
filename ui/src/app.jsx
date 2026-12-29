@@ -27,6 +27,7 @@ function App({ me }) {
   const admin = me.role === 'admin'
   const first = Object.keys(pages).find((id) => allowed(me, id))
   const [active, setPage] = useState(first)
+  const [preset, setPreset] = useState('')
   const page = allowed(me, active) ? active : first
   const account = ['users', 'roles', 'rights', 'profile'].includes(page)
   const [phones, setPhones] = useState(null),
@@ -143,7 +144,8 @@ function App({ me }) {
       notify(notifyError(e), true)
     }
   }
-  function navigate(id, name = '') {
+  function navigate(id, name = '', initial = '') {
+    setPreset(initial)
     if (page !== id || group !== name) reset()
     setGroup(name)
     setPage(id)
@@ -156,12 +158,12 @@ function App({ me }) {
   function open(p, mode) {
     setPlayer({ name: p.name, mode: can('control') ? mode : 'still' })
   }
-  async function run(p, action) {
+  async function run(p, action, fields) {
     if (locked.current.has(p.name)) throw Error('Для ' + p.name + ' уже выполняется команда')
     locked.current.add(p.name)
     setBusy(new Set(locked.current))
     try {
-      return await command(p.name, action)
+      return await command(p.name, action, fields)
     } finally {
       locked.current.delete(p.name)
       setBusy(new Set(locked.current))
@@ -219,7 +221,7 @@ function App({ me }) {
           ))}
         </datalist>
         <main className="shell pb-7 pt-[25px] max-sm:pt-5">
-          {!account && !['phones', 'checks', 'proxy', 'pool', 'doc', 'diary', 'note'].includes(page) && (
+          {!account && ['archives', 'installed', 'events'].includes(page) && (
             <div className="row page-title mb-5 justify-between max-sm:mb-4">
               <h1>{pages[page][0]}</h1>
               {page === 'events' && admin && !!events.length && (
@@ -231,16 +233,16 @@ function App({ me }) {
           )}
           {account && <Accounts page={page} me={me} navigate={navigate} />}
           {page === 'archives' && <Archives admin={admin} onChange={refresh} onCount={setArchiveCount} />}
-          {page === 'installed' && phones && <Installed phones={phones} />}
-          {page === 'checks' && <Checks {...common} />}
+          {page === 'installed' && phones && <Installed phones={phones} actions={actions} run={run} />}
+          {page === 'checks' && <Checks {...common} initialFile={preset} />}
           {['proxy', 'pool'].includes(page) && (
             <Proxies key={page} free={page === 'pool'} {...common} navigate={navigate} />
           )}
           {['doc', 'note', 'diary'].includes(page) && (
-            <Knowledge page={page} navigate={navigate} can={can} notify={notify} />
+            <Knowledge initialArticle={preset} page={page} navigate={navigate} can={can} notify={notify} />
           )}
           {['keys', 'leases', 'requests', 'templates', 'apps'].includes(page) && (
-            <Resources key={page} page={page} {...common} />
+            <Resources key={page} page={page} title={pages[page][0]} navigate={navigate} {...common} />
           )}
           {error && (
             <div className="row mb-4 rounded-xl border bg-card px-4 py-2 text-sub" role="alert">
@@ -273,13 +275,17 @@ function App({ me }) {
               showGroup={(name) => navigate('phones', name)}
             />
           )}
-          {phones && page === 'events' && <Events key={events.length ? 'filled' : 'empty'} events={events} />}
+          {phones && page === 'events' && (
+            <Events me={me} key={events.length ? 'filled' : 'empty'} events={events} />
+          )}
           <footer className="row mt-5 !gap-2 px-0.5 text-xs text-muted-foreground">
             <span className={cn('dot !size-1.5', phones && !error && 'online')} />
             {error ? 'Нет связи' : 'Локальный сервер'}
             <span className="mx-1 h-3 w-px bg-input" />
             {location.host}
-            <IconButton className="!size-6" label="Обновить" icon={RefreshCw} onClick={() => refresh()} />
+            {page !== 'phones' && (
+              <IconButton className="!size-6" label="Обновить" icon={RefreshCw} onClick={() => refresh()} />
+            )}
           </footer>
         </main>
       </Frame>

@@ -370,7 +370,10 @@ async function run() {
     await text("Нет свободных прокси");
     await click("Приложения");
     await click("На телефонах");
-    await role("combobox", "Телефон").waitFor();
+    await role("table", "Телефон").waitFor();
+    await role("searchbox", "Поиск по разделу").fill("demo-google");
+    await role("row", /demo-google/).waitFor();
+    assert.equal(await page.locator('[role="row"]:has([role="cell"])').count(), 1);
     await click("Библиотека");
     await click("Загрузить приложение");
     const apk = execFileSync("python3", [
