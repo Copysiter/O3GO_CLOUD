@@ -80,9 +80,14 @@ def add_certs(name):
     # an empty shell: verify the payload and retry the install if needed.
     for attempt in range(3):
         install(name, files.get("trustusercerts.zip"))
-        check = device.as_root(
-            name, f"[ -f /data/adb/modules/{CERT_MODULE}/service.sh ] && "
-                  f"[ -f /data/adb/modules/{CERT_MODULE}/post-fs-data.sh ] && echo OK", timeout=30)
+        try:
+            check = device.as_root(
+                name, f"([ -f /data/adb/modules/{CERT_MODULE}/service.sh ] || "
+                      f"[ -f /data/adb/modules_update/{CERT_MODULE}/service.sh ]) && "
+                      f"([ -f /data/adb/modules/{CERT_MODULE}/post-fs-data.sh ] || "
+                      f"[ -f /data/adb/modules_update/{CERT_MODULE}/post-fs-data.sh ]) && echo OK", timeout=30)
+        except UserError:
+            check = b""
         if check.strip() == b"OK":
             break
         time.sleep(2)
