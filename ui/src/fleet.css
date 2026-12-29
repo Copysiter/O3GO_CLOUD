@@ -648,7 +648,7 @@ textarea.control.multiline {
 .device-list .proxy-col > * {
   max-width: clamp(100px, 13vw, 230px);
 }
-.device-list .list-thumb {
+.list-thumb {
   position: relative;
   flex: none;
   width: 24px;
@@ -656,16 +656,16 @@ textarea.control.multiline {
   border-radius: 5px;
   background: var(--edge);
 }
-.device-list .list-thumb.active {
+.list-thumb.active {
   background: #394e68;
 }
-.device-list tr:nth-child(4n + 2) .list-thumb.active {
+tr:nth-child(4n + 2) .list-thumb.active {
   background: #665446;
 }
-.device-list tr:nth-child(4n + 3) .list-thumb.active {
+tr:nth-child(4n + 3) .list-thumb.active {
   background: #36534f;
 }
-.device-list tr:nth-child(4n) .list-thumb.active {
+tr:nth-child(4n) .list-thumb.active {
   background: #574e6d;
 }
 .list-thumb::after {
@@ -720,13 +720,13 @@ textarea.control.multiline {
   .workspace .device-list :is(th, td) {
     padding-inline: 6px;
   }
-  .device-list .list-thumb {
+  .list-thumb {
     width: 20px;
     height: 34px;
   }
 }
 @media (max-width: 395px) {
-  .device-list .list-thumb {
+  .list-thumb {
     display: none;
   }
   .device-list .list-phone {

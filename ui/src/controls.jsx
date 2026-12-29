@@ -5,6 +5,17 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from './ui/dial
 import { Switch } from './ui/switch'
 import { cn } from './ui/cn'
 
+export function PhoneThumb({ active }) {
+  return <span className={active ? 'list-thumb active' : 'list-thumb'} aria-hidden="true" />
+}
+export function PhoneStatus({ active, children }) {
+  return (
+    <span className={active ? 'tag online' : 'tag'}>
+      <span className={active ? 'dot online' : 'dot'} aria-hidden="true" />
+      {children}
+    </span>
+  )
+}
 export function IconButton({ icon: Icon, label, className, ...props }) {
   return (
     <button type="button" className={cn('square', className)} aria-label={label} title={label} {...props}>

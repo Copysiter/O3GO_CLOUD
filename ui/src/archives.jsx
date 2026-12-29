@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { api, notifyError } from './api'
-import { Choice, Field, IconButton, Message, Modal } from './controls'
+import { Choice, Field, IconButton, Message, Modal, PhoneStatus, PhoneThumb } from './controls'
 import { Button } from './ui/button'
 
 const destinations = [
@@ -439,9 +439,7 @@ export function Archives({ admin = false, onChange, onCount }) {
                         title="Параметры и контрольная сумма копии"
                         onClick={open('info')}
                       >
-                        <span className="iconbox">
-                          <Smartphone />
-                        </span>
+                        <PhoneThumb active={a.active} />
                         <span className="min-w-0">
                           <span className="block truncate text-foreground font-medium">
                             {a.title || a.name}
@@ -454,9 +452,9 @@ export function Archives({ admin = false, onChange, onCount }) {
                       </button>
                     </td>
                     <td>
-                      <span className={a.active ? 'tag online' : 'tag'}>
+                      <PhoneStatus active={a.active}>
                         {a.active ? 'Есть в работе' : a.restored ? 'Восстановлен' : 'В архиве'}
-                      </span>
+                      </PhoneStatus>
                     </td>
                     <td>
                       <time dateTime={new Date(a.created * 1000).toISOString()}>

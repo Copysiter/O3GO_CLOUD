@@ -45,7 +45,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from './ui/dropdown'
-import { IconButton, Segment } from './controls'
+import { IconButton, PhoneStatus, PhoneThumb, Segment } from './controls'
 import { Button } from './ui/button'
 import { status as checkStatus } from './resources'
 import { api, command, stateName } from './api'
@@ -438,7 +438,7 @@ function PhoneList({ list, actions: a }) {
                     title={label + ' · ' + (p.title || p.name)}
                     aria-label={label + ' ' + (p.title || p.name)}
                   >
-                    <span className={'list-thumb' + (active ? ' active' : '')} aria-hidden="true" />
+                    <PhoneThumb active={active} />
                     <span className="truncate">
                       {p.title || p.name}
                       <small className="line2 truncate" title={info}>
@@ -448,10 +448,7 @@ function PhoneList({ list, actions: a }) {
                   </button>
                 </td>
                 <td>
-                  <span className={'tag ' + (active ? 'online' : '')}>
-                    <span className={'dot ' + (active ? 'online' : '')} />
-                    {p.lease ? stateName[p.state] : stateText(p)}
-                  </span>
+                  <PhoneStatus active={active}>{p.lease ? stateName[p.state] : stateText(p)}</PhoneStatus>
                   {status && (
                     <small className="line2 truncate" title={status}>
                       {status}
