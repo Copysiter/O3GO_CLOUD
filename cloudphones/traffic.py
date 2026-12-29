@@ -375,7 +375,7 @@ class _HostCapture:
             raw_dir = device.STATE / self.name / "hostcap"
             raw_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             self.raw = subprocess.Popen(
-                ["tcpdump", "-i", bridge, "-nn", "-s", "96", "-w", str(raw_dir / "host.pcap"),
+                ["tcpdump", "-i", bridge, "-nn", "-s", "96", "-U", "-w", str(raw_dir / "host.pcap"),
                  "-Z", "root", "-C", "50", "-W", "3", "src", "host", f"10.77.0.{self.port - 5591}",
                  "and", "not", "port", "5555"],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
