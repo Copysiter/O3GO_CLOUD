@@ -119,8 +119,10 @@ drjh: Connectivity error
 После `settings put global captive_portal_mode 0` и перезагрузки сеть стала
 `INTERNET&VALIDATED` без `CAPTIVE_PORTAL`. Это добавлено в провижининг
 телефонов (`meta.apply_settings`): при первом применении телефон один раз
-перезапускается. Это должно убрать `NETWORK_ERROR`, но **ещё не проверено на
-новом аккаунте**, потому что нужен новый одноразовый номер.
+перезапускается. Проверено на следующем аккаунте: создание по SMS прошло,
+аккаунт `phonescloud885@gmail.com` добавился в Android Account Manager
+(`Accounts: 1`), Play Store под ним подписан. `NETWORK_ERROR` больше нет.
+После этого из Play установлены WhatsApp, Telegram и Instagram.
 
 Сброс данных `com.google.android.gms` (`pm clear`) и попытка войти снова
 reCAPTCHA на телефоне не убрали.
