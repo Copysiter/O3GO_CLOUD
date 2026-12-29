@@ -30,3 +30,5 @@ __pycache__/
 *.keystore
 *.p12
 /.signing/
+# Local registry of test accounts and their credentials — never commit.
+/private/

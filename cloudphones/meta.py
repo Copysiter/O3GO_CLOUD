@@ -123,13 +123,26 @@ def apply_settings(name):
     """Ordinary Android settings. Returns True when the phone has to restart for the new language."""
     data, mark = read(name), device.folder(name) / "settings"
     done = json.loads(mark.read_text()) if mark.exists() else {}
+    # On a proxied redroid the default captive-portal probe may never succeed:
+    # Android keeps the only network as CAPTIVE_PORTAL (not VALIDATED), and
+    # GMS Auth then fails the authCode exchange with NETWORK_ERROR. These
+    # phones are test devices with a controlled proxy, so disable portal
+    # detection and let the network be validated after the restart.
+    validation_fix = not done.get("captive_portal")
+    if validation_fix:
+        device.as_root(name, "settings put global captive_portal_mode 0")
+        done["captive_portal"] = 1
     want = {k: data[k] for k in ("timezone", "locale")}
-    if all(not v or done.get(k) == v for k, v in want.items()):
+    settled = all(not v or done.get(k) == v for k, v in want.items())
+    if settled and not validation_fix:
         return False
+    if settled:
+        mark.write_text(json.dumps(done))
+        return True
     if want["timezone"] and done.get("timezone") != want["timezone"]:
         device.as_root(name, f"settings put global auto_time_zone 0 && cmd alarm set-timezone {want['timezone']}")
     language = want["locale"] and done.get("locale") != want["locale"]
     if language:
         device.as_root(name, f"setprop persist.sys.locale {want['locale']}")
-    mark.write_text(json.dumps(want))
-    return bool(language)
+    mark.write_text(json.dumps(done | want))
+    return bool(language or validation_fix)
