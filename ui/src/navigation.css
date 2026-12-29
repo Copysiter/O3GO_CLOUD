@@ -216,11 +216,19 @@ body:has(.workspace.expanded) {
   height: 17px;
 }
 .bar .tab small {
-  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: max-content;
+  min-width: 22px;
+  aspect-ratio: 1;
+  padding-inline: 4px;
   background: var(--active);
   color: inherit;
-  border-radius: 6px;
-  font-size: 11.5px;
+  border-radius: 50%;
+  font-size: 12px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 .bar .tab[aria-current] small {
   background: var(--pick);
@@ -317,11 +325,17 @@ body:has(.workspace.expanded) {
 
 @media (min-width: 861px) {
   .workspace.folded {
-    --rail: 72px;
+    --rail-inset: 10px;
+    --rail: calc(var(--side-height) + 2 * var(--rail-inset) + 1px);
   }
   .folded .rail nav,
   .folded .rail-bottom {
-    padding-inline: 12px;
+    padding-inline: var(--rail-inset);
+  }
+  .folded .side-section > button,
+  .folded .rail-bottom button {
+    width: var(--side-height);
+    margin-inline: auto;
   }
   .folded .rail .brand span,
   .folded .side-section span,

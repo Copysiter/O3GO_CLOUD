@@ -80,6 +80,12 @@ async function run() {
     assert.ok(Math.abs((await rail.boundingBox()).width - 1366 * 0.16) < 1);
     assert.equal((await header.boundingBox()).height, 73);
     assert.equal(await header.locator(".subnav button svg").count(), 3);
+    const badge = header.locator(".subnav small");
+    await badge.waitFor();
+    const badgeBox = await badge.boundingBox();
+    assert.equal(badgeBox.width, badgeBox.height);
+    assert.ok(badgeBox.width >= 22);
+    assert.equal(await badge.evaluate((el) => getComputedStyle(el).borderRadius), "50%");
     assert.equal(await page.locator(".rail-brand .brand-mark path").count(), 3);
     await page.setViewportSize({ width: 1366, height: 490 });
     const bounds = async () =>
@@ -101,9 +107,19 @@ async function run() {
     );
     assert.deepEqual(await bounds(), initial);
     await click("Свернуть меню");
-    assert.equal((await rail.boundingBox()).width, 72);
+    for (const height of [490, 840]) {
+      await page.setViewportSize({ width: 1366, height });
+      assert.ok((await rail.boundingBox()).width < 72);
+      const hovered = rail.locator(".side-section > button:not([aria-current]):visible").first();
+      await hovered.hover();
+      for (const control of [rail.locator("button[aria-current]"), hovered, rail.locator(".rail-bottom button")]) {
+        const box = await control.boundingBox();
+        assert.equal(box.width, box.height);
+        assert.ok(Math.abs(box.x + box.width / 2 - (await rail.boundingBox()).width / 2) <= 1);
+      }
+      await screenshot("folded-" + height);
+    }
     await click("Развернуть меню");
-    await page.setViewportSize({ width: 1366, height: 840 });
     await click("Создать группу телефонов");
     await field("group", "Новая");
     await save();
