@@ -235,7 +235,9 @@ def choose_proxy(body):
 
 
 def take(key, body):
-    fields(body, {"minutes": int, "phone": str, "group": str, "country": str, "android": str, "root": bool, "clean": bool, "proxy": str, "screen": str, "background": str})
+    fields(body, {"minutes": int, "phone": str, "group": str, "country": str, "android": str,
+                  "root": bool, "clean": bool, "proxy": str, "screen": str, "background": str,
+                  "device_profile": str})
     need(key, "create" if body.get("clean") else "control")
     minutes, lease = lasting(body), "ls_" + secrets.token_hex(12)
     clean = body.get("clean", False)
@@ -301,7 +303,9 @@ def free(key, body, group):
 def build(lease, name, proxy, body, group, minutes):
     with device.lock(name):   # finish() waits for this, so a phone is never left without a lease
         try:
-            port = core.create(name, proxy, body.get("android") or core.images.versions()[0], False, body.get("root", False), False, body.get("screen", screens.BASIC), background=body.get("background"))
+            port = core.create(name, proxy, body.get("android") or core.images.versions()[0], False,
+                               body.get("root", False), False, body.get("screen", screens.BASIC),
+                               background=body.get("background"), device_profile=body.get("device_profile"))
             sql("UPDATE leases SET phone=? WHERE id=?", device.identity(name), lease)
             if group:
                 meta.change(name, {"group": group})

@@ -14,6 +14,7 @@ from contextlib import suppress
 from pathlib import Path
 
 import device
+import device_profiles
 import meta
 import proxies
 import screens
@@ -24,7 +25,7 @@ RESERVE = 128 * 1024**2
 TAR = ["tar", "--numeric-owner", "--xattrs", "--xattrs-include=*", "--acls", "--selinux", "--sparse"]
 ACTIONS = {"archive": "архивировал телефон", "restore": "восстановил телефон", "delete": "удалил архив"}
 PUBLIC = ("id", "name", "created", "size", "original", "storage", "android", "google", "root",
-          "certs", "screen", "port", "proxy", "country", "sha256", "version")
+          "certs", "screen", "port", "proxy", "country", "sha256", "version", "device")
 
 
 def require_space(folder, total):
@@ -122,7 +123,7 @@ class Service:
             items = []
             for item in self.store.items():
                 folder = self.store.path / item["id"]
-                items.append({**{k: item[k] for k in PUBLIC}, "title": item.get("title", item["name"]),
+                items.append({**{k: item.get(k) for k in PUBLIC}, "title": item.get("title", item["name"]),
                               "active": item["name"] in live,
                               "restored": (folder / "restored").exists()})
         return {"archives": sorted(items, key=lambda a: -a["created"]), "jobs": jobs,
@@ -175,9 +176,8 @@ class Service:
             item = self.store.get(body.get("id"))
             if action == "restore" and item["root"] and not admin:
                 raise ArchiveError("Восстановить телефон с Root может только администратор")
-            if action == "restore" and item["certs"]:
-                raise ArchiveError("Установка сертификатов отключена на этом сервере")
-            params = {item["name"]: {"id": item["id"]}}
+            params = {item["name"]: {"id": item["id"],
+                                     "allow_proxy_change": body.get("allow_proxy_change") is True}}
         if any(self.leased(n) for n in params):
             raise ArchiveError("Сначала освободите занятые по API телефоны")
         with self.guard:
@@ -231,8 +231,6 @@ class Service:
         phone = device.find(name)
         if phone["id"] != identity or phone["state"] not in ("running", "exited"):
             raise ArchiveError("Дождитесь загрузки телефона и повторите попытку")
-        if phone["certs"]:
-            raise ArchiveError("Сервер не поддерживает восстановление телефонов с сертификатами")
         data, state = device.DATA / name, device.STATE / name
         if not all(p.is_dir() and not p.is_symlink() for p in (data, state)):
             raise ArchiveError("Не все данные телефона доступны для архивирования")
@@ -259,6 +257,7 @@ class Service:
                             storage=storage, image=image, tag=tag, arch=platform.machine(),
                             screen=phone["screen"]["id"], proxy=bool(proxy),
                             country=proxies.country_of(proxy) if proxy else None,
+                            device=device_profiles.public(name),
                             **{k: phone[k] for k in ("android", "google", "root", "certs", "port")})
                 item["title"] = meta.read(name).get("title", name)
                 if storage == "s3":
@@ -305,7 +304,7 @@ class Service:
                 return port
         raise ArchiveError("Нет свободного порта для восстановления")
 
-    def _restore(self, item):
+    def _restore(self, item, allow_proxy_change=False):
         name = item["name"]
         self._stage(name, "Проверка имени и порта")
         vacant(name)
@@ -321,6 +320,20 @@ class Service:
             path = self.store.fetch(item, staging)
             self._stage(name, "Распаковка")
             proxy = unpack(path, staging, name)
+            if proxy:
+                self._stage(name, "Проверка прокси")
+                try:
+                    seen = proxies.check_direct(proxy)
+                except Exception:
+                    seen = None
+                if not seen:
+                    raise ArchiveError("Прокси архива сейчас не отвечает. Восстановление остановлено, данные не изменены")
+                want = item.get("country")
+                got = seen.get("country")
+                if want and got and got != want and not allow_proxy_change:
+                    raise ArchiveError(
+                        f"Страна прокси изменилась: было {want}, стало {got}. "
+                        "Восстановление остановлено; подтвердите смену IP, чтобы продолжить")
             self._stage(name, "Подготовка образа Android")
             image = self._image(item)
             self._stage(name, "Создание контейнера")

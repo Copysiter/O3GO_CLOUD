@@ -27,10 +27,10 @@ fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export DEBIAN_FRONTEND=noninteractive
 if [ "${1:-}" = --existing-docker ]; then
-  apt-get install -y --no-install-recommends --no-remove --no-upgrade adb python3 python3-pil python3-boto3 zstd acl tar iptables curl iproute2 xz-utils
+  apt-get install -y --no-install-recommends --no-remove --no-upgrade adb python3 python3-pil python3-boto3 zstd acl tar iptables curl iproute2 xz-utils tcpdump
 else
   apt-get update -q
-  apt-get install -y -q docker.io adb python3 python3-pil python3-boto3 zstd acl tar iptables curl iproute2 xz-utils
+  apt-get install -y -q docker.io adb python3 python3-pil python3-boto3 zstd acl tar iptables curl iproute2 xz-utils tcpdump
   systemctl enable --now docker
 fi
 
@@ -38,6 +38,11 @@ bash "$HERE/host-setup.sh"
 
 install -d -m 700 "$APP" "$APP"/data
 install -m 644 "$HERE"/*.py "$HERE/magisk.rc" "$HERE/index.html" "$HERE/flags.zip" "$HERE/home.apk" "$APP"/
+install -d -m 755 "$APP/vtouch"
+install -m 644 "$HERE/vtouch/vtouch.c" "$APP/vtouch/vtouch.c"
+for bin in "$HERE"/vtouch/vtouch-*; do
+  [ -f "$bin" ] && install -m 755 "$bin" "$APP/vtouch/"
+done
 python3 "$APP/accounts.py" bootstrap
 if [ -d "$HERE/../docs" ]; then
   install -d -m 700 "$APP/knowledge" "$APP/knowledge/diary"

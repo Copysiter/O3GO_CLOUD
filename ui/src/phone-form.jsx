@@ -182,13 +182,22 @@ function PhoneEditor({
   const place = PLACES[country?.toUpperCase()]
   const canGoogle = (v) => server.google?.includes(v)
   const canRoot = (v) => me.role === 'admin' && server.root?.includes(v)
+  const profiles = server.device_profiles || []
   function values(base) {
     const android = String(base?.android || (server.versions.includes('14') ? '14' : server.versions[0]))
+    const screen = base?.screen?.id || base?.screen || 'basic'
     return {
       android,
       google: !!canGoogle(android) && (base?.google ?? true),
       root: !!canRoot(android) && !!base?.root,
-      screen: base?.screen?.id || base?.screen || 'basic',
+      screen,
+      device_profile:
+        base?.device?.id ||
+        profiles.find((p) => p.android === android && p.default_for?.includes(screen))?.id ||
+        '',
+      log_mode: base?.log_mode?.mode || 'off',
+      certs: !!base?.certs,
+      touch: false,
       idle: base?.idle || 0,
       group: base?.group ?? group ?? '',
       locale: base?.locale || '',
@@ -200,7 +209,8 @@ function PhoneEditor({
   const [data, setData] = useState(() => values(phone || preset))
   const change = (part) => setData((d) => ({ ...d, ...part }))
   const bind = (key) => ({ name: key, value: data[key], onChange: (e) => change({ [key]: e.target.value }) })
-  const { android, root, google, screen, idle, background } = data
+  const { android, root, google, screen, idle, background, device_profile, log_mode, certs, touch } = data
+  const availableProfiles = profiles.filter((p) => p.android === android)
   const customIdle = !timers.some(([v]) => v === idle)
   const [custom, setCustom] = useState(customIdle)
   const numbered = count > 1
@@ -227,9 +237,14 @@ function PhoneEditor({
           (+android < 13 ? 'Google доступен с Android 13.' : 'Google недоступен для этого образа.'),
         !canRoot(android) &&
           (me.role !== 'admin' ? 'Root доступен администратору.' : 'Root недоступен для этого образа.'),
+        device_profile &&
+          'Android будет сообщать приложениям выбранную модель и отпечаток сборки. Это не влияет на ABI и TEE.',
+        certs &&
+          'Сертификат будет доверен всем приложениям телефона, которые используют системное хранилище. Включайте только для своих тестов.',
+        touch &&
+          'Касания и свайпы пойдут через виртуальный аппаратный тачскрин. При включении телефон один раз перезапустит интерфейс.',
         root &&
           'Устанавливайте только проверенные модули. Они могут получить доступ к серверу и другим телефонам.',
-        'Автоустановка сертификатов отключена на сервере.',
       ]
         .filter(Boolean)
         .join(' ')
@@ -280,6 +295,7 @@ function PhoneEditor({
         ...settings,
         title: base,
         ...(screen !== phone.screen?.id ? { screen } : {}),
+        ...(log_mode !== (phone.log_mode?.mode || 'off') ? { log_mode } : {}),
         ...(route !== initialRoute ? { connection } : {}),
         ...(background !== (phone.background ?? null) ? { background } : {}),
       })
@@ -297,6 +313,10 @@ function PhoneEditor({
           android,
           google,
           root,
+          device_profile: device_profile || '',
+          log_mode,
+          certs,
+          touch,
           background,
           start,
           template: preset?.id,
@@ -392,9 +412,18 @@ function PhoneEditor({
                 ...server.versions.map((v) => [v, 'Android ' + v]),
               ]}
               value={android}
-              onChange={(v) =>
-                change({ android: v, google: !!canGoogle(v) && google, root: !!canRoot(v) && root })
-              }
+              onChange={(v) => {
+                const fallback =
+                  profiles.find((p) => p.android === v && p.default_for?.includes(screen))?.id || ''
+                const compatible = profiles.some((p) => p.android === v && p.id === device_profile)
+                change({
+                  android: v,
+                  google: !!canGoogle(v) && google,
+                  root: !!canRoot(v) && root,
+                  certs: !!canRoot(v) && root && certs,
+                  device_profile: compatible ? device_profile : fallback,
+                })
+              }}
             />
           </div>
           {hint && <p className="helper">{hint}</p>}
@@ -432,6 +461,46 @@ function PhoneEditor({
           ]}
         />
       </div>
+      {creating && (
+        <Choice
+          label="Модель для приложений"
+          value={device_profile}
+          onChange={(device_profile) => change({ device_profile })}
+          options={[
+            ['', 'Без подмены · redroid'],
+            ...availableProfiles.map((p) => [p.id, p.title + ' · Android ' + p.android]),
+          ]}
+        />
+      )}
+      {!creating && (
+        <p className="helper">
+          {phone.device
+            ? 'Модель устройства: ' + phone.device.title + ' · ' + phone.device.model
+            : 'Модель устройства не закреплена — приложения видят redroid. Смена экрана её не меняет.'}
+        </p>
+      )}
+      <Choice
+        label="Журнал соединений"
+        value={log_mode}
+        onChange={(log_mode) => change({ log_mode })}
+        options={[
+          ['off', 'Выключен'],
+          ['proc', 'Лёгкий · /proc/net (без VPN)'],
+          ['pcap', 'Глубокий · PCAPdroid (будет активен VPN)'],
+          ['host', 'Хостовый захват · без VPN (опытный)'],
+        ]}
+      />
+      {log_mode === 'pcap' && (
+        <p className="helper">
+          Android покажет активный VPN. Одновременно можно включить только один VPN.
+        </p>
+      )}
+      {log_mode === 'host' && (
+        <p className="helper">
+          Пакеты снимаются на сервере. Приложение будет определено, когда удаётся сопоставить его с
+          сокетом; для коротких потоков возможна пометка «не определено».
+        </p>
+      )}
       {route === 'manual' && (
         <div className="form-pair">
           <Choice label="Протокол" options={types} value={type} onChange={setType} />
@@ -501,9 +570,21 @@ function PhoneEditor({
             name="root"
             checked={root}
             disabled={!canRoot(android)}
-            onChange={(root) => change({ root })}
+            onChange={(root) => change({ root, certs: root && certs })}
           />
-          <Toggle label="Свои сертификаты" name="certs" checked={false} disabled />
+          <Toggle
+            label="Доверять сертификатам · все приложения"
+            name="certs"
+            checked={certs}
+            disabled={!root}
+            onChange={(certs) => change({ certs })}
+          />
+          <Toggle
+            label="Настоящие касания · vtouch"
+            name="touch"
+            checked={touch}
+            onChange={(touch) => change({ touch })}
+          />
         </div>
       )}
       <p className="helper">{compatibility}</p>

@@ -61,7 +61,8 @@ class ArchiveTest(unittest.TestCase):
                                            phones=lambda: list(self.live.values()), addresses={}, used={}))
         stack.enter_context(patch.multiple(proxies, run=self.run_cmd, saved=self.routes.get,
                                            clear=lambda p: self.routes.pop(p, None),
-                                           apply=lambda p, val: self.routes.update({p: val})))
+                                           apply=lambda p, val: self.routes.update({p: val}),
+                                           check_direct=lambda p: {"ip": "203.0.113.10", "country": None}))
 
         def init_remote(remote, cfg):
             remote.client, remote.bucket, remote.prefix = self.bucket, cfg["bucket"], cfg["prefix"]

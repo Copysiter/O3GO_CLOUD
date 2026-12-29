@@ -209,6 +209,8 @@ export function Tools({ phone, me, refresh, notify, form }) {
     ],
     ['diagnostics', 'Диагностика', Activity, can('view'), 'Память, кадры, сбои и журнал Android'],
     ['log', 'Соединения', Network, can('settings'), 'Метаданные сетевых соединений приложений'],
+    ['touch', 'Касания', MousePointerClick, can('settings') || can('control'),
+      'Виртуальный аппаратный тачскрин: касания не выглядят как впрыснутые'],
     [
       'accessibility',
       'Спецвозможности',
@@ -247,6 +249,10 @@ export function Tools({ phone, me, refresh, notify, form }) {
   }
   useEffect(() => {
     if (!label) return
+    if (section === 'touch') {
+      setData(phone.touch || { wanted: false, state: 'выключено' })
+      return
+    }
     const controller = new AbortController()
     loadSection(section, base, controller.signal)
       .then((result) => {
@@ -256,7 +262,7 @@ export function Tools({ phone, me, refresh, notify, form }) {
         if (!controller.signal.aborted) setError(notifyError(e))
       })
     return () => controller.abort()
-  }, [section, base, version, label])
+  }, [section, base, version, label, phone.touch])
   async function run(work, success) {
     if (busy) return
     setBusy(true)
@@ -303,7 +309,6 @@ export function Tools({ phone, me, refresh, notify, form }) {
       )
     else send()
   }
-  const logging = !!phone.log && phone.log !== 'выключен'
   return (
     <div className="phone-tools" ref={root}>
       {!current ? (
@@ -514,16 +519,37 @@ export function Tools({ phone, me, refresh, notify, form }) {
               )}
               {section === 'log' && (
                 <>
-                  {can('control') && (
-                    <Toggle
-                      label="Журнал соединений"
-                      checked={logging}
-                      onChange={(on) => execute('log', { on }, on ? 'Журнал включён' : 'Журнал выключен')}
+                  {can('settings') && (
+                    <Choice
+                      label="Режим журнала"
+                      value={phone.log_mode?.mode || 'off'}
+                      options={[
+                        ['off', 'Выключен'],
+                        ['proc', 'Лёгкий · /proc/net (без VPN)'],
+                        ['pcap', 'Глубокий · PCAPdroid (VPN)'],
+                        ['host', 'Хостовый захват · без VPN (опытный)'],
+                      ]}
+                      onChange={(modeChoice) => {
+                        const change = () => execute('log', { mode: modeChoice }, 'Режим журнала изменён')
+                        if (modeChoice === 'pcap')
+                          confirm(
+                            'Включить глубокий журнал?',
+                            'Android покажет активный VPN, и одновременно можно будет включить только один VPN.',
+                            'Включить',
+                            change
+                          )
+                        else change()
+                      }}
                     />
                   )}
                   <p className="tool-hint">
-                    Статус · {phone.log || 'выключен'}. Сохраняются приложение, адрес, порт, протокол и время.
-                    До 2 000 записей.
+                    {phone.log_mode?.title || 'Выключен'} · {phone.log || 'выключен'}.
+                    {(phone.log_mode?.mode || 'off') === 'proc' &&
+                      ' Снимки открытых сокетов раз в 30 секунд. Короткие соединения могут не попасть.'}
+                    {(phone.log_mode?.mode || 'off') === 'pcap' &&
+                      ' PCAPdroid пишет до 100 МБ на телефон; в ZIP будут .pcap и connections.json.'}
+                    {(phone.log_mode?.mode || 'off') === 'host' &&
+                      ' Пакеты снимаются на сервере. Приложение определяется по сокетам, короткие потоки могут быть без имени.'}
                   </p>
                   {!!data.length && (
                     <a
@@ -532,7 +558,7 @@ export function Tools({ phone, me, refresh, notify, form }) {
                       download={name + '-connections.zip'}
                     >
                       <Download />
-                      Скачать ZIP
+                      {(phone.log_mode?.mode || 'off') === 'pcap' ? 'Скачать ZIP с PCAP' : 'Скачать ZIP'}
                     </a>
                   )}
                   <Rows data={data} empty="Нет записей">
@@ -546,6 +572,28 @@ export function Tools({ phone, me, refresh, notify, form }) {
                       </>
                     )}
                   </Rows>
+                </>
+              )}
+              {section === 'touch' && (
+                <>
+                  <Toggle
+                    label="Настоящие касания (vtouch)"
+                    checked={!!phone.touch?.wanted}
+                    disabled={!can('settings') || busy}
+                    onChange={(on) =>
+                      execute(
+                        'touch',
+                        { on },
+                        on ? 'Касания переключаются на vtouch' : 'Касания возвращены в обычный режим'
+                      )
+                    }
+                  />
+                  <p className="tool-hint">
+                    {phone.touch?.state || 'выключено'}
+                    {phone.touch?.error ? ' · ' + phone.touch.error : ''}. После включения телефон один раз
+                    перезапустит интерфейс Android. Касания API, проверок и браузера пойдут через
+                    виртуальный аппаратный тачскрин, а не через input/scrcpy.
+                  </p>
                 </>
               )}
               {section === 'modules' && (

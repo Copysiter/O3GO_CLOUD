@@ -247,7 +247,109 @@ function Snapshot({ phone, send, wake }) {
     </div>
   )
 }
-function Video({ phone, mode, audio, onInfo, onFail, id }) {
+
+// When vtouch is enabled the iframe's scrcpy touch layer must not receive pointer
+// events.  This transparent layer turns the browser gestures into down/move/up
+// commands which the panel delivers to the uinput device instead.
+function HardwareTouch({ phone, send }) {
+  const queue = useRef([]),
+    sending = useRef(false),
+    active = useRef(false),
+    wheelBusy = useRef(false),
+    lastWheel = useRef(0)
+  const width = phone.screen?.width || phone.width || 720
+  const height = phone.screen?.height || phone.height || 1520
+  function point(e) {
+    const b = e.currentTarget.getBoundingClientRect()
+    return {
+      x: Math.max(0, Math.min(width - 1, Math.round(((e.clientX - b.left) / b.width) * width))),
+      y: Math.max(0, Math.min(height - 1, Math.round(((e.clientY - b.top) / b.height) * height))),
+    }
+  }
+  function push(command) {
+    const q = queue.current
+    if (command.phase === 'move' && q.length && q[q.length - 1].phase === 'move')
+      q[q.length - 1] = command
+    else q.push(command)
+    if (sending.current) return
+    sending.current = true
+    ;(async () => {
+      try {
+        while (q.length) {
+          const next = q.shift()
+          await send({ action: 'gesture', ...next })
+        }
+      } finally {
+        sending.current = false
+        if (q.length) push(q.shift())
+      }
+    })()
+  }
+  function up() {
+    if (!active.current) return
+    active.current = false
+    push({ phase: 'up' })
+  }
+  function down(e) {
+    if (!e.isPrimary || e.button !== 0 || active.current) return
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    active.current = true
+    push({ phase: 'down', ...point(e) })
+  }
+  function move(e) {
+    if (!active.current) return
+    e.preventDefault()
+    push({ phase: 'move', ...point(e) })
+  }
+  function end(e) {
+    if (!active.current) return
+    e.preventDefault()
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    } catch {
+      // The browser may have already released it after a cancelled pointer.
+    }
+    up()
+  }
+  function wheel(e) {
+    if (e.ctrlKey || (!e.deltaX && !e.deltaY) || wheelBusy.current) return
+    e.preventDefault()
+    const now = performance.now()
+    if (now - lastWheel.current < 110) return
+    lastWheel.current = now
+    const p = point(e),
+      horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY),
+      step = Math.round(Math.min(width, height) * 0.3),
+      end = (v, delta, size) => Math.max(0, Math.min(size - 1, v - Math.sign(delta) * step))
+    const x2 = horizontal ? end(p.x, e.deltaX, width) : p.x
+    const y2 = horizontal ? p.y : end(p.y, e.deltaY, height)
+    if (x2 === p.x && y2 === p.y) return
+    wheelBusy.current = true
+    send({ action: 'swipe', x1: p.x, y1: p.y, x2, y2, ms: 120 }).finally(() => {
+      setTimeout(() => {
+        wheelBusy.current = false
+      }, 80)
+    })
+  }
+  return (
+    <div
+      className="hardware-touch"
+      role="application"
+      aria-label="Касания через vtouch"
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onLostPointerCapture={up}
+      onWheel={wheel}
+      onContextMenu={(e) => e.preventDefault()}
+      style={{ position: 'absolute', inset: 0, zIndex: 2, touchAction: 'none', cursor: 'crosshair' }}
+    />
+  )
+}
+
+function Video({ phone, mode, audio, onInfo, onFail, id, send }) {
   const ref = useRef(null)
   const [phase, setPhase] = useState('starting')
   const src = streamURL(phone, mode, audio)
@@ -330,6 +432,9 @@ function Video({ phone, mode, audio, onInfo, onFail, id }) {
           <LoaderCircle className="animate-spin" />
           {phase === 'paused' ? 'Поток приостановлен' : 'Подключение…'}
         </div>
+      )}
+      {phone.touch?.wanted && (
+        <HardwareTouch phone={phone} send={send} />
       )}
     </div>
   )
@@ -487,6 +592,7 @@ export function Player({
               phone={phone}
               mode={mode}
               audio={audio}
+              send={send}
               onInfo={setInfo}
               onFail={setFailed}
             />

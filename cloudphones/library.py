@@ -225,9 +225,12 @@ def listing(phones=None):
 
 
 def put(name, path):
+    # Make the installer source look like the store on phones where GMS lives.
+    # This is only installerPackageName, not a Play install session or integrity bypass.
+    store = ("-i", "com.android.vending")
     parts, _ = look(path)
     if parts is None:
-        return adb(name, "install", "-r", str(path), timeout=600)
+        return adb(name, "install", *store, "-r", str(path), timeout=600)
     supported = adb(name, "shell", "getprop", "ro.product.cpu.abilist").decode("ascii", "replace").strip().split(",")
     with tempfile.TemporaryDirectory() as folder, zipfile.ZipFile(path) as z:
         files = []
@@ -235,7 +238,7 @@ def put(name, path):
             files.append(str(Path(folder) / f"{i}.apk"))   # our own names: those in the set are not trusted
             with z.open(part) as source, open(files[-1], "wb") as target:
                 shutil.copyfileobj(source, target)
-        return adb(name, "install-multiple", "-r", *files, timeout=600)
+        return adb(name, "install-multiple", *store, "-r", *files, timeout=600)
 
 
 def install(name, file):

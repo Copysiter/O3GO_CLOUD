@@ -3,6 +3,7 @@ import zipfile
 import zlib
 
 import device
+import files
 from proxies import UserError
 
 ID = re.compile(r"[A-Za-z][A-Za-z0-9._-]{0,63}")
@@ -65,3 +66,13 @@ def change(name, module, what):
         raise UserError("Неверные данные запроса")
     path = f"/data/adb/modules/{module}"
     device.as_root(name, f"[ -d {path} ] && " + CHANGES[what].format(path))
+
+
+def add_certs(name):
+    """Install AlwaysTrustUserCerts once. True means the phone needs a restart."""
+    done = device.folder(name) / "certs"
+    if done.exists():
+        return False
+    install(name, files.get("trustusercerts.zip"))
+    done.touch()
+    return True

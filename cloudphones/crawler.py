@@ -10,6 +10,7 @@ import api
 import conditions
 import device
 import screens
+import vtouch
 from device import adb
 from proxies import UserError
 
@@ -133,7 +134,11 @@ class Walk:
 
     def tap(self, x, y, what):
         self.path.append(f"Нажал «{what}»")
-        self.shell(f"input tap {int(x)} {int(y)}")
+        if vtouch.wanted(self.name):
+            if not vtouch.tap(self.name, int(x), int(y)):
+                raise UserError("vtouch не принял нажатие")
+        else:
+            self.shell(f"input tap {int(x)} {int(y)}")
 
     def back(self):
         self.path.append("Назад")
@@ -167,6 +172,11 @@ class Walk:
             self.tried.add((key, "scroll"))
             self.path.append("Пролистал вниз")
             a, b = long["box"][1], long["box"][3]
+            if vtouch.wanted(self.name):
+                if not vtouch.swipe(self.name, long["x"], int(b - (b - a) * .2), long["x"],
+                                    int(a + (b - a) * .2), 300):
+                    raise UserError("vtouch не принял свайп")
+                return True
             return self.shell(f"input swipe {long['x']} {int(b - (b - a) * .2)} {long['x']} {int(a + (b - a) * .2)} 300")
         self.back()
 

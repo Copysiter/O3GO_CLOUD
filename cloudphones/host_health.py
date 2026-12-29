@@ -14,7 +14,8 @@ DEVICES = ("binder", "hwbinder", "vndbinder")
 ICC = "com.docker.network.bridge.enable_icc"
 SUBNET = "10.77.0.0/24"
 TOOLS = {"adb": "adb", "modprobe": "kmod", "ip": "iproute2", "iptables": "iptables",
-         "curl": "curl", "zstd": "zstd", "setfacl": "acl", "xz": "xz-utils", "tar": "tar"}
+         "curl": "curl", "zstd": "zstd", "setfacl": "acl", "xz": "xz-utils", "tar": "tar",
+         "tcpdump": "tcpdump"}
 
 
 def binder_ready():

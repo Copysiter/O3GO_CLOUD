@@ -25,6 +25,7 @@ import api
 import checks
 import conditions
 import device
+import device_profiles
 import files
 import gapps
 import home
@@ -39,9 +40,11 @@ import modules
 import pool
 import proxies
 import screens
+import spoof
 import templates
 import traffic
 import transfer
+import vtouch
 from device import adb, find, phones
 from proxies import UserError, run
 
@@ -69,10 +72,11 @@ ACTION_PERM = {"start": "control", "stop": "control", "restart": "control", "log
                "code": "view", "record": "control", "swipe": "control", "tap": "control",
                "key": "control", "tap_text": "control", "text": "control", "url": "control",
                "accessibility": "settings", "heartbeat": "control", "clear": "apps",
-               "connect": "control", "apps": "control", "open_app": "control"}
+               "connect": "control", "apps": "control", "open_app": "control",
+               "touch": "settings", "gesture": "control"}
 
 # Only known action identifiers are recorded. Request fields may contain secrets.
-NOISY = {"tap", "swipe", "key", "heartbeat", "connect"}
+NOISY = {"tap", "swipe", "gesture", "key", "heartbeat", "connect"}
 
 
 class Forbidden(Exception):
@@ -82,6 +86,7 @@ class Forbidden(Exception):
 def server():
     google = [v for v in images.versions() if v in gapps.versions()]
     return {"x86": images.is_x86(), "versions": images.versions(), "google": google,
+            "device_profiles": device_profiles.listing(),
             "home": {"next": home.next_color(), "colors": [
                 {"id": key, "hex": rgb, "title": title}
                 for key, (rgb, title) in home.PALETTE.items()]},
@@ -94,8 +99,12 @@ def image_for(android, google, root):
     return gapps.image(android) if google else images.base(android)
 
 
-def launch(name, port, android, google, root, certs, image, view, *, background=None, start=True):
+def launch(name, port, android, google, root, certs, image, view, *, background=None, start=True, profile=None):
     _, _, width, height, dpi, *_ = screens.get(view)
+    if profile is None and not (device.folder(name) / "device.json").exists():
+        profile = None
+    elif profile is None:
+        profile = device_profiles.load(name)
     (device.DATA / name).mkdir(parents=True, exist_ok=True)
     # Only created here: the queue below starts phones one by one, also after a server reboot.
     run(["docker", "create", "--privileged", "--name", f"cp-{name}",
@@ -109,6 +118,7 @@ def launch(name, port, android, google, root, certs, image, view, *, background=
          f"androidboot.redroid_height={height}", f"androidboot.redroid_dpi={dpi}",
          *(["androidboot.redroid_gpu_mode=guest"] if images.is_x86() else []),
          "androidboot.redroid_fps=30",
+         *device_profiles.boot_props(profile),
          # Without this, phones with Google services may stay on a blank screen.
          *(["ro.setupwizard.mode=DISABLED"] if google else [])], timeout=900)
     if background:
@@ -162,7 +172,8 @@ def check_titles(titles, existing, editing=None):
 
 
 def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, *, exclusive=False,
-           background=None, start=True, settings=None, batch=None):
+           background=None, start=True, settings=None, batch=None, device_profile=None, touch=False,
+           log_mode="off"):
     if not NAME.fullmatch(name):
         raise UserError("Имя: латинские буквы, цифры и дефис, до 24 символов")
     if type(start) is not bool:
@@ -175,8 +186,13 @@ def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, 
         raise UserError("На сервере нет пакета Cloudephones Home")
     images.base(android)
     screens.get(view)
-    if certs:
-        raise UserError("Автоустановка сертификатов отключена")
+    if device_profile in (None, ""):
+        device_profile = device_profiles.default(android, view)
+    profile = device_profiles.snapshot(device_profile, android) if device_profile else None
+    if certs and not root:
+        raise UserError("Доверие сертификатам работает только вместе с Root (Magisk)")
+    if log_mode not in traffic.MODES:
+        raise UserError("Неизвестный режим журнала соединений")
     image = image_for(android, google, root)
     with create_lock:
         archives.check_name(name)
@@ -201,10 +217,18 @@ def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, 
         try:
             if automatic:
                 background = home.next_color()
-            launch(name, port, android, google, root, certs, image, view, background=background, start=start)
+            if profile:
+                # A failed create can leave a state folder; no phone id means it is safe to retry.
+                device_profiles.replace(name, profile)
+            if touch:
+                (device.folder(name) / "touch").write_text(str(int(port)))
+            traffic.set_mode(name, log_mode, live=False)
+            launch(name, port, android, google, root, certs, image, view, background=background,
+                   start=start, profile=profile)
         except Exception:
             if not any(p["name"] == name for p in phones()):
                 proxies.clear(port)
+                device_profiles.remove(name)
                 try:
                     (device.DATA / name).rmdir()
                 except OSError:
@@ -358,6 +382,16 @@ def start_next():
                     return True
                 if name not in device.ready:
                     notes.pop(name, None)
+                try:
+                    spoof.ensure(name)
+                except (UserError, OSError) as exc:
+                    notes[name] = f"/proc-подмена не применилась: {exc}"
+                phone_now = find(name)
+                if vtouch.wanted(name):
+                    try:
+                        vtouch.ensure(name, phone_now["screen"]["width"], phone_now["screen"]["height"], phone_now["port"])
+                    except (UserError, OSError) as exc:
+                        notes[name] = f"Настоящие касания не включились: {exc}"
                 prepare_home(name)
                 device.ready.add(name)
                 give_conditions(name)
@@ -390,11 +424,27 @@ def maintain(name, snapshot=None):
                 return
             device.ready.add(name)
             notes.pop(name, None)
+            try:
+                spoof.ensure(name)
+            except (UserError, OSError) as exc:
+                notes[name] = f"/proc-подмена не применилась: {exc}"
+            if vtouch.wanted(name):
+                try:
+                    vtouch.ensure(name, phone["screen"]["width"], phone["screen"]["height"], phone["port"])
+                except (UserError, OSError) as exc:
+                    notes[name] = f"Настоящие касания не включились: {exc}"
         prepare_home(name)
         try:
             meta.prepare_once(name)   # turn the sound on, once
         except (UserError, OSError):
             pass
+        if phone["certs"] and time.time() >= start_after.get("certs " + name, 0):
+            try:
+                if modules.add_certs(name):
+                    return restart(name)
+            except (UserError, OSError) as e:
+                notes[name] = f"Модуль сертификатов не поставился: {e}"
+                start_after["certs " + name] = time.time() + 600
         if time.time() >= start_after.get("settings " + name, 0):
             try:
                 if meta.apply_settings(name):
@@ -516,6 +566,8 @@ def log_archive(name):
     with tempfile.TemporaryFile() as f:
         with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
             z.writestr("connections.json", json.dumps(traffic.view(name), ensure_ascii=False))
+            for filename, blob in traffic.capture_files(name):
+                z.writestr("pcap/" + filename, blob)
         f.seek(0)
         return f.read()
 
@@ -533,6 +585,8 @@ def save_settings(name, body):
         route = body["connection"]
         if not isinstance(route, dict) or not (route.get("pool") or isinstance(route.get("proxy"), str)):
             raise UserError("Выберите прокси")
+    if "log_mode" in body and body["log_mode"] not in traffic.MODES:
+        raise UserError("Неизвестный режим журнала соединений")
     with create_lock:
         if "connection" in body:
             proxy = pool.get(str(route["pool"]))["proxy"] if route.get("pool") else read_proxy(route)
@@ -548,6 +602,9 @@ def save_settings(name, body):
         meta.change(name, changes)
         if "background" in body:
             home.change(name, body["background"])
+    if "log_mode" in body:
+        traffic.set_mode(name, str(body["log_mode"]))
+        traffic.keep(name)
     if "settings " + name in start_after:
         start_after["settings " + name] = 1
     if "background" in body and name in device.ready:
@@ -563,7 +620,7 @@ def save_settings(name, body):
 def act(name, body):
     kind = body.get("action")
     device.touch(name)
-    if kind in ("start", "stop", "restart", "delete", "reset", "module", "log", "screen"):
+    if kind in ("start", "stop", "restart", "delete", "reset", "module", "log", "screen", "touch"):
         with device.lock(name):
             find(name)
             if kind == "module":
@@ -571,7 +628,16 @@ def act(name, body):
             elif kind == "screen":
                 change_screen(name, str(body["screen"]))
             elif kind == "log":
-                traffic.switch(name, body.get("on") is True)
+                if "mode" in body:
+                    traffic.set_mode(name, str(body["mode"]))
+                    traffic.keep(name)
+                else:
+                    traffic.switch(name, body.get("on") is True)
+            elif kind == "touch":
+                on = body.get("on") is True
+                phone = find(name)
+                vtouch.set_wanted(name, on, phone["screen"]["width"], phone["screen"]["height"], phone["port"])
+                return vtouch.status(name)
             else:
                 {"start": turn_on, "stop": turn_off, "restart": restart, "delete": delete, "reset": reset}[kind](name)
     elif kind == "proxy":
@@ -637,10 +703,30 @@ def act(name, body):
         record(name, body.get("on") is True)
     elif kind == "swipe":
         nums = [int(body[k]) for k in ("x1", "y1", "x2", "y2", "ms")]
-        device.quick(name, "shell", "input", "swipe", *map(str, nums))
+        if vtouch.wanted(name):
+            if not vtouch.swipe(name, *nums):
+                raise UserError("vtouch не принял свайп")
+        else:
+            device.quick(name, "shell", "input", "swipe", *map(str, nums))
     elif kind == "tap":
         x, y = int(body["x"]), int(body["y"])
-        device.quick(name, "shell", "input", "tap", str(x), str(y))
+        if vtouch.wanted(name):
+            if not vtouch.tap(name, x, y):
+                raise UserError("vtouch не принял нажатие")
+        else:
+            device.quick(name, "shell", "input", "tap", str(x), str(y))
+    elif kind == "gesture":
+        if not vtouch.wanted(name):
+            raise UserError("Для жеста сначала включите настоящие касания")
+        phase = str(body.get("phase") or "")
+        if phase in ("down", "move"):
+            if not vtouch.gesture(name, phase, int(body["x"]), int(body["y"])):
+                raise UserError("vtouch не принял жест")
+        elif phase == "up":
+            if not vtouch.gesture(name, "up"):
+                raise UserError("vtouch не принял отпускание")
+        else:
+            raise UserError("Неизвестная фаза касания")
     elif kind == "key" and body.get("key") in KEYS:
         device.quick(name, "shell", "input", "keyevent", str(KEYS[body["key"]]))
     elif kind == "tap_text":
@@ -872,9 +958,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/phones":
             self.need("view")
             taken = api.holders()
-            return self.reply(200, [p | {"background": home.color(p["name"]), "lease": taken.get(p["name"]), "problem": notes.get(p["name"]), "log": traffic.describe(p["name"]), "load": load.phones.get(p["name"]),
+            return self.reply(200, [p | {"background": home.color(p["name"]), "lease": taken.get(p["name"]), "problem": notes.get(p["name"]), "log": traffic.describe(p["name"]), "log_mode": traffic.mode_info(p["name"]), "load": load.phones.get(p["name"]),
                                          "conditions": conditions.read(p["name"]), "conditions_text": conditions.describe(p["name"]), "archiving": archives.busy(p["name"]), "checking": checks.owns(p["name"])}
-                                    | meta.read(p["name"]) for p in phones()])
+                                    | meta.read(p["name"]) | {"device": device_profiles.public(p["name"]),
+                                                               "spoof": spoof.status(p["name"]),
+                                                               "touch": vtouch.status(p["name"])} for p in phones()])
         m = re.fullmatch(r"/api/phones/([a-z0-9-]+)/(record|screen|video|log|log\.zip|modules|proxy)(?:\?.*)?", self.path)
         if not m:
             return self.reply(404, {"error": "Не найдено"})
@@ -989,6 +1077,12 @@ class Handler(BaseHTTPRequestHandler):
             if template and "title" not in body:
                 fields = ("group",) if body.get("group") else ()
             chosen.update({k: body[k] for k in fields if k in body})
+            if "device_profile" in body:
+                chosen["device_profile"] = body["device_profile"]
+            if "log_mode" in body:
+                chosen["log_mode"] = body["log_mode"]
+            if "touch" in body:
+                chosen["touch"] = body["touch"] is True
             if chosen.get("root") and not self.admin():
                 raise Forbidden()
             if chosen.get("apps"):
@@ -1009,7 +1103,9 @@ class Handler(BaseHTTPRequestHandler):
                               chosen.get("google") is True, chosen.get("root") is True, chosen.get("certs") is True,
                               str(chosen.get("screen") or screens.BASIC), exclusive=body.get("exclusive") is True,
                               background=body.get("background", chosen.get("background", "auto")),
-                              start=body.get("start", True), settings=chosen, batch=body.get("batch"))
+                              start=body.get("start", True), settings=chosen, batch=body.get("batch"),
+                              device_profile=chosen.get("device_profile"), touch=chosen.get("touch") is True,
+                              log_mode=str(chosen.get("log_mode") or "off"))
                 if template:
                     templates.queue_apps(name, template["apps"])
             result = {}
