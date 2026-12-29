@@ -272,8 +272,8 @@ def _keep_pcap(name):
         if size >= SESSION or not running(name) or not saved.exists() or saved.read_text() != apps:
             start_pcap(name, apps)
         pcap_status[name] = "пишется"
-    except (UserError, OSError):
-        pcap_status[name] = "ошибка запуска PCAPdroid"
+    except (UserError, OSError) as exc:
+        pcap_status[name] = "ошибка запуска PCAPdroid: " + str(exc)[:120]
         retry_at[name] = time.time() + RETRY
 
 

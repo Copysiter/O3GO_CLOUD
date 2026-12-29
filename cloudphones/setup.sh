@@ -35,6 +35,8 @@ else
 fi
 
 bash "$HERE/host-setup.sh"
+modprobe tun >/dev/null 2>&1 || true
+[ -c /dev/net/tun ] || echo "No /dev/net/tun: deep PCAPdroid mode will not start" >&2
 
 install -d -m 700 "$APP" "$APP"/data
 install -m 644 "$HERE"/*.py "$HERE/magisk.rc" "$HERE/index.html" "$HERE/flags.zip" "$HERE/home.apk" "$APP"/

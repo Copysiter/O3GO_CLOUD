@@ -113,6 +113,8 @@ def launch(name, port, android, google, root, certs, image, view, *, background=
          "--label", f"cloudphone.certs={int(certs)}", "--label", f"cloudphone.screen={view}",
          "--network", "cloudphones", "--ip", proxies.phone_ip(port),
          "--cpus", str(min(2, os.cpu_count() or 1)), "--memory", "4g",
+         # PCAPdroid's local VPN needs a TUN device inside the container.
+         "--mount", "type=bind,src=/dev/net/tun,dst=/dev/tun",
          "-v", f"{device.DATA / name}:/data", "-p", f"127.0.0.1:{port}:5555", image,
          "androidboot.use_memfd=true", f"androidboot.redroid_width={width}",
          f"androidboot.redroid_height={height}", f"androidboot.redroid_dpi={dpi}",
