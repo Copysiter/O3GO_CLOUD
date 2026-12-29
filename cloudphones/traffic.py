@@ -376,7 +376,7 @@ class _HostCapture:
             raw_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
             self.raw = subprocess.Popen(
                 ["tcpdump", "-i", bridge, "-nn", "-s", "96", "-w", str(raw_dir / "host.pcap"),
-                 "-C", "50", "-W", "3", "src", "host", f"10.77.0.{self.port - 5591}",
+                 "-Z", "root", "-C", "50", "-W", "3", "src", "host", f"10.77.0.{self.port - 5591}",
                  "and", "not", "port", "5555"],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             host_status[self.name] = "пишется (хост)"
@@ -401,12 +401,13 @@ class _HostCapture:
             if self.proc:
                 try:
                     self.proc.terminate()
-                except OSError:
+                except (OSError, subprocess.TimeoutExpired):
                     pass
             if self.raw:
                 try:
                     self.raw.terminate()
-                except OSError:
+                    self.raw.wait(timeout=2)
+                except (OSError, subprocess.TimeoutExpired):
                     pass
             self.flush()
             with host_guard:
