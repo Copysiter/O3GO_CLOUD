@@ -155,11 +155,7 @@ function Illustration() {
             strokeOpacity=".44"
             strokeDasharray="4 7"
           />
-          <path
-            d="M110 101v30m-15-15h30M538 434v24m-12-12h24M402 507v16m-8-8h16"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          />
+          <path d="M110 101v30m-15-15h30M538 434v24m-12-12h24" strokeWidth="2.5" strokeLinecap="round" />
           <circle cx="569" cy="187" r="5" fill="var(--art-dot)" />
           <circle cx="144" cy="443" r="4" fill="var(--art-speck)" />
         </g>
