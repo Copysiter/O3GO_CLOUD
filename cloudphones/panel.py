@@ -73,7 +73,7 @@ ACTION_PERM = {"start": "control", "stop": "control", "restart": "control", "log
                "key": "control", "tap_text": "control", "text": "control", "url": "control",
                "accessibility": "settings", "heartbeat": "control", "clear": "apps",
                "connect": "control", "apps": "control", "open_app": "control",
-               "touch": "settings", "gesture": "control", "spoof": "settings"}
+               "touch": "settings", "gesture": "control", "spoof": "settings", "certs": "settings"}
 
 # Only known action identifiers are recorded. Request fields may contain secrets.
 NOISY = {"tap", "swipe", "gesture", "key", "heartbeat", "connect"}
@@ -462,7 +462,8 @@ def maintain(name, snapshot=None):
             except (UserError, OSError) as exc:
                 notes[name] = f"Настоящие касания не включились: {exc}"
                 start_after["touch " + name] = time.time() + 300
-        if phone["certs"] and time.time() >= start_after.get("certs " + name, 0):
+        if (phone["certs"] and not (device.folder(name) / "certs-off").exists()
+                and time.time() >= start_after.get("certs " + name, 0)):
             try:
                 if modules.add_certs(name):
                     return restart(name)
@@ -644,7 +645,7 @@ def save_settings(name, body):
 def act(name, body):
     kind = body.get("action")
     device.touch(name)
-    if kind in ("start", "stop", "restart", "delete", "reset", "module", "log", "screen", "touch"):
+    if kind in ("start", "stop", "restart", "delete", "reset", "module", "log", "screen", "touch", "certs"):
         with device.lock(name):
             find(name)
             if kind == "module":
@@ -662,6 +663,21 @@ def act(name, body):
                 phone = find(name)
                 vtouch.set_wanted(name, on, phone["screen"]["width"], phone["screen"]["height"], phone["port"])
                 return vtouch.status(name)
+            elif kind == "certs":
+                phone = find(name)
+                if not phone["root"]:
+                    raise UserError("Доверие сертификатам доступно только при Root (Magisk)")
+                off = device.folder(name) / "certs-off"
+                if body.get("on") is True:
+                    off.unlink(missing_ok=True)
+                    if modules.add_certs(name):
+                        restart(name)
+                else:
+                    off.touch()
+                    (device.folder(name) / "certs").unlink(missing_ok=True)
+                    modules.change(name, modules.CERT_MODULE, "remove")
+                    restart(name)
+                return {"certs_on": modules.certs_on(name)}
             else:
                 {"start": turn_on, "stop": turn_off, "restart": restart, "delete": delete, "reset": reset}[kind](name)
     elif kind == "proxy":
@@ -994,7 +1010,8 @@ class Handler(BaseHTTPRequestHandler):
                                          "conditions": conditions.read(p["name"]), "conditions_text": conditions.describe(p["name"]), "archiving": archives.busy(p["name"]), "checking": checks.owns(p["name"])}
                                     | meta.read(p["name"]) | {"device": device_profiles.public(p["name"]),
                                                                "spoof": spoof.status(p["name"]),
-                                                               "touch": vtouch.status(p["name"])} for p in phones()])
+                                                               "touch": vtouch.status(p["name"]),
+                                                               "certs_on": modules.certs_on(p["name"])} for p in phones()])
         m = re.fullmatch(r"/api/phones/([a-z0-9-]+)/(record|screen|video|log|log\.zip|modules|proxy)(?:\?.*)?", self.path)
         if not m:
             return self.reply(404, {"error": "Не найдено"})
@@ -1243,7 +1260,7 @@ class Handler(BaseHTTPRequestHandler):
             name = m[1]
             if not NAME.fullmatch(name):
                 raise UserError("Недопустимое имя телефона")
-            if action == "module" and not self.admin():
+            if action in ("module", "certs") and not self.admin():
                 raise Forbidden()
             if action == "log":
                 self.need("settings")

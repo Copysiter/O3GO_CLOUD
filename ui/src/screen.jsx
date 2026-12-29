@@ -313,7 +313,8 @@ function HardwareTouch({ phone, send }) {
     up()
   }
   function wheel(e) {
-    if (e.ctrlKey || (!e.deltaX && !e.deltaY) || wheelBusy.current) return
+    if (e.ctrlKey || (!e.deltaX && !e.deltaY) || wheelBusy.current || active.current
+        || queue.current.length || sending.current) return
     e.preventDefault()
     const now = performance.now()
     if (now - lastWheel.current < 110) return

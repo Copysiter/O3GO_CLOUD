@@ -15,6 +15,7 @@ for m in *; do
   echo "@@$s $m"; head -c 4096 "$m/module.prop" | grep -E '^(name|version|description)='
 done; true"""
 CHANGES = {"enable": "rm -f {0}/disable {0}/remove", "disable": "touch {0}/disable", "remove": "touch {0}/remove"}
+CERT_MODULE = "trustusercerts"
 
 
 def need_root(name):
@@ -76,3 +77,7 @@ def add_certs(name):
     install(name, files.get("trustusercerts.zip"))
     done.touch()
     return True
+
+
+def certs_on(name):
+    return (device.folder(name) / "certs").exists() and not (device.folder(name) / "certs-off").exists()

@@ -9,6 +9,7 @@ import {
   Download,
   FolderOpen,
   Layers,
+  Lock,
   LoaderCircle,
   MousePointerClick,
   Network,
@@ -211,6 +212,8 @@ export function Tools({ phone, me, refresh, notify, form }) {
     ['diagnostics', 'Диагностика', Activity, can('view'), 'Память, кадры, сбои и журнал Android'],
     ['log', 'Соединения', Network, can('settings'), 'Метаданные сетевых соединений приложений'],
     ['masking', 'Модель и подмена', ShieldCheck, can('view'), 'Профиль устройства и файлы /proc'],
+    ['certs', 'Сертификаты', Lock, me.role === 'admin' && phone.root && can('settings'),
+      'Доверие установленным сертификатам для всех приложений телефона'],
     ['touch', 'Касания', MousePointerClick, can('settings') || can('control'),
       'Виртуальный аппаратный тачскрин: касания не выглядят как впрыснутые'],
     [
@@ -255,6 +258,10 @@ export function Tools({ phone, me, refresh, notify, form }) {
       setData({ device: phone.device, spoof: phone.spoof })
       return
     }
+    if (section === 'certs') {
+      setData({ on: !!phone.certs_on })
+      return
+    }
     if (section === 'touch') {
       setData(phone.touch || { wanted: false, state: 'выключено' })
       return
@@ -268,7 +275,7 @@ export function Tools({ phone, me, refresh, notify, form }) {
         if (!controller.signal.aborted) setError(notifyError(e))
       })
     return () => controller.abort()
-  }, [section, base, version, label, phone.touch, phone.device, phone.spoof])
+  }, [section, base, version, label, phone.touch, phone.device, phone.spoof, phone.certs_on])
   async function run(work, success) {
     if (busy) return
     setBusy(true)
@@ -608,6 +615,35 @@ export function Tools({ phone, me, refresh, notify, form }) {
                       Применить /proc снова
                     </Button>
                   )}
+                </>
+              )}
+              {section === 'certs' && (
+                <>
+                  <Toggle
+                    label="Доверять установленным сертификатам"
+                    checked={!!phone.certs_on}
+                    disabled={busy}
+                    onChange={(on) =>
+                      confirm(
+                        on ? 'Доверять сертификатам?' : 'Отключить доверие?',
+                        on
+                          ? 'Все приложения телефона, которые используют системное хранилище, начнут доверять добавленным пользователем сертификатам. Это не действует на приложения с собственным certificate pinning. Не включайте на телефонах с рабочими аккаунтами.'
+                          : 'Телефон перезапустит интерфейс. Установленный сертификат пользователя останется, но приложения перестанут доверять ему как системному.',
+                        on ? 'Включить' : 'Отключить',
+                        () =>
+                          execute(
+                            'certs',
+                            { on },
+                            on ? 'Доверие сертификатам включено' : 'Доверие сертификатам отключено'
+                          )
+                      )
+                    }
+                  />
+                  <p className="tool-hint">
+                    Модуль AlwaysTrustUserCerts включает доверие к установленным сертификатам для
+                    всего телефона. Сертификат добавляется в настройках Android. После изменения
+                    телефон перезапускает интерфейс.
+                  </p>
                 </>
               )}
               {section === 'touch' && (
