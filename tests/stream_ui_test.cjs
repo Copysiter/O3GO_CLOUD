@@ -48,6 +48,10 @@ async function main() {
     let thumbs = 0,
       snapshots = 0,
       releaseSnapshot;
+    let releasePreview;
+    const firstPreview = new Promise((resolve) => {
+      releasePreview = resolve;
+    });
     await context.route("http://127.0.0.1:8000/**", (route) =>
       route.fulfill({
         contentType: "text/html; charset=utf-8",
@@ -111,7 +115,7 @@ async function main() {
         const format = new URL(route.request().url()).searchParams.get(
           "format",
         );
-        if (format === "thumb") thumbs++;
+        if (format === "thumb" && ++thumbs === 1) await firstPreview;
         if (format === "thumb" || format === "png")
           return route.fulfill({ contentType: "image/png", body: png });
         assert.equal(format, "jpeg");
@@ -147,7 +151,15 @@ async function main() {
       };
     });
     await page.goto("http://127.0.0.1:8200/");
+    await page.waitForSelector(".preview.off .power-disk .lucide-hourglass");
+    const preview = page.locator(".preview");
+    assert.equal(await preview.innerText(), "Загрузка снимка…");
+    assert.equal(await preview.locator(".hover-open").count(), 0);
+    const loadingSize = await preview.boundingBox();
+    releasePreview();
     await page.waitForSelector(".preview img:visible");
+    assert.equal(await preview.locator(".power-disk").count(), 0);
+    assert.deepEqual(await preview.boundingBox(), loadingSize);
     assert.equal(await page.locator("nav svg.lucide-calendar-days").count(), 1);
     assert.equal(await page.locator(".summary svg.lucide-wifi").count(), 1);
     await snapshot();

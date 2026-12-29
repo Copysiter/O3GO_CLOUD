@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Download } from 'lucide-react'
+import { Download, Hourglass } from 'lucide-react'
 import {
   ArrowUpRight,
   AudioLines,
@@ -19,7 +19,6 @@ import {
   Power,
   RefreshCw,
   Shield,
-  Smartphone,
   Recent,
   Back,
 } from './icons'
@@ -143,20 +142,25 @@ function useCapture(name, thumb, enabled = true, wake) {
 }
 export function Preview({ p, paused, onOpen }) {
   const { host, image, phase } = useCapture(p.name, true, !paused)
+  const ready = !paused && phase === 'ready'
   return (
-    <button ref={host} className="preview" onClick={onOpen} aria-label={'Открыть ' + (p.title || p.name)}>
-      <img alt="" ref={image} hidden={paused || phase !== 'ready'} draggable="false" />
-      {(paused || phase !== 'ready') && (
+    <button
+      ref={host}
+      className={ready ? 'preview' : 'preview off'}
+      onClick={onOpen}
+      aria-label={'Открыть ' + (p.title || p.name)}
+    >
+      <img alt="" ref={image} hidden={!ready} draggable="false" />
+      {ready ? (
+        <span className="hover-open">
+          <Expand />
+        </span>
+      ) : (
         <>
-          <Smartphone className="!size-6" />
-          <span className="mt-2">
-            {paused ? 'Открыть экран' : phase === 'retry' ? 'Ожидание Android' : 'Подключение…'}
-          </span>
+          <span className="power-disk">{paused ? <Expand /> : <Hourglass />}</span>
+          {paused ? 'Открыть экран' : phase === 'retry' ? 'Ожидание Android' : 'Загрузка снимка…'}
         </>
       )}
-      <span className="hover-open">
-        <Expand />
-      </span>
     </button>
   )
 }
