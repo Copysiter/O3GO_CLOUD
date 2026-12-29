@@ -31,7 +31,7 @@ errors, pcap_status, retry_at = {}, {}, {}
 host_status = {}
 host_captures = {}
 host_guard = threading.Lock()
-PACKET = re.compile(r"^(\d+(?:\.\d+)?) IP ([\d.]+)\.(\d+) > ([\d.]+)\.(\d+): (.*)$")
+PACKET = re.compile(r"^(\d+(?:\.\d+)?)\s+(?:\S+\s+(?:In|Out|P|B|M|O)\s+)?IP ([\d.]+)\.(\d+) > ([\d.]+)\.(\d+): (.*)$")
 
 
 def _mode_path(name):
@@ -269,7 +269,8 @@ def _keep_pcap(name):
         prepare(name, installed)
         apps, saved = app_filter(installed), device.STATE / name / "apps"
         size = sync(name)
-        if size >= SESSION or not running(name) or not saved.exists() or saved.read_text() != apps:
+        if (size >= SESSION or not running(name) or not saved.exists()
+                or saved.read_text() != apps or not logs(name)):
             start_pcap(name, apps)
         pcap_status[name] = "пишется"
     except (UserError, OSError) as exc:

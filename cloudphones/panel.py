@@ -188,8 +188,10 @@ def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, 
         raise UserError("На сервере нет пакета Cloudephones Home")
     images.base(android)
     screens.get(view)
-    if device_profile in (None, ""):
+    if device_profile is None:
         device_profile = device_profiles.default(android, view)
+    elif device_profile in ("", "none"):
+        device_profile = None
     profile = device_profiles.snapshot(device_profile, android) if device_profile else None
     if certs and not root:
         raise UserError("Доверие сертификатам работает только вместе с Root (Magisk)")
