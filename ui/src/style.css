@@ -391,6 +391,27 @@
     height: 1.28rem;
     stroke-width: 1.65;
   }
+  @media (prefers-reduced-motion: no-preference) {
+    .preview-dots circle {
+      animation: preview-pulse 1.35s ease-in-out infinite;
+    }
+    .preview-dots circle:nth-child(2) {
+      animation-delay: 0.18s;
+    }
+    .preview-dots circle:nth-child(3) {
+      animation-delay: 0.36s;
+    }
+  }
+  @keyframes preview-pulse {
+    0%,
+    65%,
+    100% {
+      opacity: 0.32;
+    }
+    30% {
+      opacity: 1;
+    }
+  }
   .preview.off:enabled:is(:hover, :focus-visible) .power-disk {
     background: var(--contrast);
     color: var(--on-contrast);

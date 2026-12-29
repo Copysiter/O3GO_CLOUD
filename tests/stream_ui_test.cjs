@@ -151,7 +151,20 @@ async function main() {
       };
     });
     await page.goto("http://127.0.0.1:8200/");
-    await page.waitForSelector(".preview.off .power-disk .lucide-hourglass");
+    const dots = page.locator(".preview.off .power-disk .preview-dots circle");
+    await dots.first().waitFor();
+    assert.deepEqual(
+      await dots.evaluateAll((els) =>
+        els.map((el) => el.getAnimations()[0].effect.getTiming().delay),
+      ),
+      [0, 180, 360],
+    );
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    assert.equal(
+      await dots.evaluateAll((els) => els.flatMap((el) => el.getAnimations()).length),
+      0,
+    );
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     const preview = page.locator(".preview");
     assert.equal(await preview.innerText(), "Загрузка снимка…");
     assert.equal(await preview.locator(".hover-open").count(), 0);

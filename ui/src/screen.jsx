@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Download, Hourglass } from 'lucide-react'
+import { Download } from 'lucide-react'
 import {
   ArrowUpRight,
   AudioLines,
@@ -157,7 +157,7 @@ export function Preview({ p, paused, onOpen }) {
         </span>
       ) : (
         <>
-          <span className="power-disk">{paused ? <Expand /> : <Hourglass />}</span>
+          <span className="power-disk">{paused ? <Expand /> : <Ellipsis className="preview-dots" />}</span>
           {paused ? 'Открыть экран' : phase === 'retry' ? 'Ожидание Android' : 'Загрузка снимка…'}
         </>
       )}
