@@ -64,9 +64,22 @@
 с reCAPTCHA; чекбокс не завершился, а «Probar otro método» вернул «No puedes acceder.
 Google no pudo verificar que esta cuenta te pertenezca». Пароль не вводился.
 
-Нужно участие владельца аккаунта: подтверждение входа на его устройстве, код
-2FA/SMS или другой доверенный способ. После этого можно повторить вход; если Google
-снова откажет на этом IP, понадобится другой прокси (текущий — Мексика).
+30.12.2026 старый аккаунт разблокировать не удалось, но **создан новый**:
+`phonescloud05@gmail.com` (пароль в `private/accounts.md`). Путь без QR: в Play
+«Crear cuenta» → на шаге Gmail выбрать «Usar un número de teléfono celular» →
+номер onlinesim → SMS-код. Аккаунт проверен веб-входом. Добавить его в Android
+Account Manager пока не удалось: после принятия условий GMS вернул
+`NETWORK_ERROR`; затем обычный вход в Play снова даёт reCAPTCHA.
+
+Найдено и исправлено: активная сеть телефона была `CAPTIVE_PORTAL` без
+`VALIDATED`, поэтому GMS Auth падал с `Connectivity error` при обмене
+authCode. В `meta.apply_settings` добавлено `captive_portal_mode=0` с
+однократным перезапуском; на `dev-google` после перезагрузки сеть стала
+`VALIDATED`. Нужно перепроверить на новом одноразовом номере. WebView 125
+старый, но обновление до Google WebView 146 не стало допустимым провайдером;
+`webview-command-line --no-sandbox` процесс не изменил. В пуле теперь два
+прокси: тестовый Мексика (на `dev-google`) и «Proxy Паши» Кот-д’Ивуар;
+смена IP возможна, но ещё не проверялась.
 
 ## Принятые решения
 
