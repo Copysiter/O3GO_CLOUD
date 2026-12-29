@@ -144,7 +144,7 @@ function useCapture(name, thumb, enabled = true, wake) {
 export function Preview({ p, paused, onOpen }) {
   const { host, image, phase } = useCapture(p.name, true, !paused)
   return (
-    <button ref={host} className="preview" onClick={onOpen} aria-label={'Открыть ' + p.name}>
+    <button ref={host} className="preview" onClick={onOpen} aria-label={'Открыть ' + (p.title || p.name)}>
       <img alt="" ref={image} hidden={paused || phase !== 'ready'} draggable="false" />
       {(paused || phase !== 'ready') && (
         <>
@@ -467,7 +467,7 @@ export function Player({
   return (
     <Modal
       player
-      title={phone.name}
+      title={phone.title || phone.name}
       head={extra}
       onClose={onClose}
       style={{ '--device-ratio': width / height }}
@@ -524,7 +524,7 @@ export function Player({
                     {canProxy ? (
                       <button
                         title={phone.proxy || 'Настроить прокси'}
-                        aria-label={'Прокси · ' + phone.name}
+                        aria-label={'Прокси · ' + (phone.title || phone.name)}
                         onClick={() => onForm('proxy', phone)}
                       >
                         <ProxyIcon />

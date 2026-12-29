@@ -22,6 +22,8 @@ const reportUrl = (id) => '/api/checks/' + encodeURIComponent(id) + '/report.htm
 
 function StartCheck({ variants, me, onClose, onStart }) {
   const [apps, error] = useData('apps')
+  const [duration, setDuration] = useState('3')
+  const [language, setLanguage] = useState('default')
   const [picked, setPicked] = useState(['usual'])
   const [file, setFile] = useState('')
   const [proxied, setProxied] = useState(false)
@@ -29,6 +31,7 @@ function StartCheck({ variants, me, onClose, onStart }) {
   const canStart = !!selected && !!picked.length && !error
   return (
     <Editor
+      wide
       title="Новая проверка"
       onClose={onClose}
       submit="Запустить"
@@ -37,8 +40,8 @@ function StartCheck({ variants, me, onClose, onStart }) {
         onStart({
           file: selected,
           variants: picked,
-          minutes: Number(v.minutes),
-          locale: v.locale.trim(),
+          minutes: Number(duration === 'custom' ? v.minutes : duration),
+          locale: language === 'custom' ? v.locale.trim() : language === 'default' ? '' : language,
           proxied,
         })
       }
@@ -59,11 +62,50 @@ function StartCheck({ variants, me, onClose, onStart }) {
               : 'В библиотеке пока нет приложений. Попросите администратора загрузить сборку.'}
           </p>
         ))}
+      <div className="form-pair">
+        <Choice
+          label="Время обхода"
+          options={[
+            [1, '1 минута'],
+            [3, '3 минуты'],
+            [5, '5 минут'],
+            [10, '10 минут'],
+            ['custom', 'Другое время'],
+          ]}
+          value={duration}
+          onChange={setDuration}
+        />
+        <Choice
+          label="Язык по умолчанию"
+          options={[
+            ['default', 'Как в системе'],
+            ['ru-RU', 'Русский'],
+            ['en-US', 'Английский'],
+            ['custom', 'Другой язык'],
+          ]}
+          value={language}
+          onChange={setLanguage}
+        />
+      </div>
+      {duration === 'custom' && (
+        <Input name="minutes" label="Обход, мин" type="number" min="1" max="15" defaultValue="3" required />
+      )}
+      {language === 'custom' && (
+        <Input
+          name="locale"
+          label="Язык Android"
+          placeholder="ru-RU"
+          pattern="[a-z]{2,3}-[A-Z]{2}"
+          title="Код языка и страны, например ru-RU"
+          maxLength={6}
+          required
+        />
+      )}
       <div>
         <h3 className="row justify-between mb-2 font-medium">
           Временные телефоны <span className="tag">{picked.length} из 5</span>
         </h3>
-        <div className="grid gap-1.5">
+        <div className="form-pair check-variants">
           {variants.map((v) => (
             <Toggle
               key={v.id}
@@ -76,26 +118,6 @@ function StartCheck({ variants, me, onClose, onStart }) {
             />
           ))}
         </div>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Input
-          name="minutes"
-          label="Обход, мин"
-          type="number"
-          min="1"
-          max="15"
-          defaultValue="3"
-          required
-          title="От 1 до 15 минут на каждом телефоне"
-        />
-        <Input
-          name="locale"
-          label="Язык Android"
-          placeholder="ru-RU"
-          pattern="[a-z]{2,3}-[A-Z]{2}"
-          title="Код языка и страны, например ru-RU"
-          maxLength={6}
-        />
       </div>
       {(picked.includes('german') || picked.includes('arabic')) && (
         <p className="helper">В языковых сценариях используется язык выбранного сценария.</p>

@@ -123,6 +123,7 @@ function Import({ close, mutate }) {
   }, [lines, type])
   return (
     <Editor
+      wide
       title="Импорт прокси"
       submit="Добавить"
       onClose={close}
@@ -271,7 +272,7 @@ function Profile({ item, close, mutate }) {
       {!!item?.phones.length && (
         <p className="note">
           При смене адреса или данных входа связанные телефоны переподключатся. Адрес используют{' '}
-          {item.phones.join(', ')}.
+          {item.labels.join(', ')}.
         </p>
       )}
     </Editor>
@@ -288,7 +289,7 @@ function Assign({ item, phones, rows, close, done, notify }) {
     <>
       <Details item={item} />
       {!!item.phones.length && (
-        <p className="helper">Уже используют этот адрес — {item.phones.join(', ')}.</p>
+        <p className="helper">Уже используют этот адрес — {item.labels.join(', ')}.</p>
       )}
     </>
   )
@@ -322,7 +323,9 @@ function Assign({ item, phones, rows, close, done, notify }) {
         onChange={choose}
         options={eligible.map((p) => [
           p.name,
-          p.name + ' · ' + (rows.find((x) => x.phones.includes(p.name))?.title || p.proxy || 'Без прокси'),
+          (p.title || p.name) +
+            ' · ' +
+            (rows.find((x) => x.phones.includes(p.name))?.title || p.proxy || 'Без прокси'),
         ])}
       />
       {item.country && (
@@ -400,10 +403,13 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
     edit({ action, item })
   }
   const p = modal?.item
-  const rows = (Array.isArray(data) ? data : []).filter((item) => !free || !item.phones.length)
+  const titles = new Map(phones.map((p) => [p.name, p.title || p.name]))
+  const rows = (Array.isArray(data) ? data : [])
+    .filter((item) => !free || !item.phones.length)
+    .map((item) => ({ ...item, labels: item.phones.map((n) => titles.get(n) || n) }))
   const q = query.trim().toLowerCase()
   const shown = rows.filter((x) =>
-    [x.title, address(x), x.proxy, x.type, x.seen?.ip, country(x), codeOf(x), ...x.phones]
+    [x.title, address(x), x.proxy, x.type, x.seen?.ip, country(x), codeOf(x), ...x.phones, ...x.labels]
       .join(' ')
       .toLowerCase()
       .includes(q)
@@ -569,11 +575,11 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
                           <button
                             className="row px-link"
                             title={
-                              'Назначить ещё одному телефону. Используют адрес — ' + item.phones.join(', ')
+                              'Назначить ещё одному телефону. Используют адрес — ' + item.labels.join(', ')
                             }
                             onClick={() => open('assign', item)}
                           >
-                            {item.phones[0]}
+                            {item.labels[0]}
                             {item.phones.length > 1 && <span className="tag">+{item.phones.length - 1}</span>}
                           </button>
                         ) : (
@@ -618,7 +624,7 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
           <Details item={p} />
           <div className="px-line">
             <div className="legend">Телефоны</div>
-            <span>{p.phones.join(', ') || 'Нет назначений'}</span>
+            <span>{p.labels.join(', ') || 'Нет назначений'}</span>
           </div>
           <details className="px-line">
             <summary title="Раскрыть адрес без учётных данных">Показать строку</summary>
@@ -641,7 +647,7 @@ export function Proxies({ free, phones, navigate, refresh, notify }) {
         >
           <p>
             Прокси <strong>{title(p)}</strong> исчезнет из общего списка.{' '}
-            {p.phones.length ? 'Подключения сохранятся на телефонах — ' + p.phones.join(', ') + '.' : ''}
+            {p.phones.length ? 'Подключения сохранятся на телефонах — ' + p.labels.join(', ') + '.' : ''}
           </p>
         </Editor>
       )}

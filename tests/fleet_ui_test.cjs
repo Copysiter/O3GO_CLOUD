@@ -235,7 +235,8 @@ async function run() {
     await field("name", "series");
     await field("count", "2");
     await field("group", "Test");
-    await pick("Подключение", "Каждому свой свободный · 2");
+    await pick("Прокси", "Каждому свой свободный · 2");
+    await page.getByText("Оформление экрана").click();
     await page.getByRole("switch", { name: "Однотонный фон" }).click();
     const swatches = page.locator(".home-colors button");
     assert.equal(await swatches.count(), 10);
@@ -255,14 +256,13 @@ async function run() {
     assert.ok(group.every((x) => x.background === "teal" && !x.problem));
     assert.equal(new Set(group.map((x) => x.proxy)).size, 2);
     assert.ok(group.every((x) => x.android === "14" && x.google));
-    await click("Устройства");
     await click("Выбрать");
     const bulk = page.locator(".bulk");
     await text("Отметьте телефоны");
     await bulk.getByRole("checkbox").click();
     await text("Выбрано 5");
     await bulk.getByRole("checkbox").click();
-    await page.getByRole("checkbox", { name: "Выбрать series-01" }).click();
+    await page.getByRole("checkbox", { name: "Выбрать series-1" }).click();
     assert.equal(
       await bulk.getByRole("checkbox").getAttribute("aria-checked"),
       "mixed",
@@ -296,7 +296,7 @@ async function run() {
       }
     }
     await click("Список");
-    await page.getByRole("checkbox", { name: "Выбрать series-02" }).click();
+    await page.getByRole("checkbox", { name: "Выбрать series-2" }).click();
     await click("Ещё");
     await role("menuitem", "Добавить метку").waitFor();
     assert.equal(await page.locator(".batch-menu [role=group]").count(), 4);
@@ -395,7 +395,7 @@ async function run() {
     await click("API");
     await click("Создать ключ");
     await field("name", "Программа проверки");
-    await save();
+    await page.getByRole("dialog").getByRole("button",{name:"Создать ключ"}).click();
     await text("Ключ создан");
     assert.match(
       await page.getByRole("dialog").locator("code").innerText(),
@@ -453,6 +453,7 @@ async function run() {
     await click("Создать телефон");
     await field("name", "rotate");
     await field("count", "2");
+    await page.getByText("Оформление экрана").click();
     await role("button", "По очереди").waitFor();
     assert.equal(await role("button", "По очереди").getAttribute("aria-pressed"), "true");
     assert.equal(await swatches.count(), 10);
@@ -467,6 +468,78 @@ async function run() {
     const rotated = (await get("phones")).filter((x) => x.name.startsWith("rotate-"));
     assert.deepEqual(rotated.map((x) => x.background), ["basalt", "graphite"]);
     assert.equal((await get("server")).home.next, "indigo");
+    await page.keyboard.press("Escape");
+    const dialog = page.getByRole("dialog");
+    const noOverflow = async () => {
+      assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      for (const selector of [".form-head", ".form-end"]) {
+        const box = await dialog.locator(selector).boundingBox();
+        assert.ok(box.y >= 0 && box.y + box.height <= page.viewportSize().height + 1);
+      }
+    };
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await click("Создать телефон");
+    await field("name", "Тест Pixel 8");
+    await screenshot("phone-new");
+    assert.equal((await dialog.boundingBox()).width, 624);
+    await pick("Шаблон", "Образец");
+    await pick("Система", "Android 13");
+    await pick("Профиль экрана", "Pixel 8 · 1080×2400");
+    await pick("Автовыключение", "Через 1 час");
+    await pick("Прокси", "SOCKS5 203.0.113.31:4000");
+    await page.getByText("Язык, часовой пояс и метки").click();
+    await click("Подставить по стране прокси");
+    assert.equal(await dialog.locator('[name=locale]').inputValue(), "es-MX");
+    await field("tags", "Тесты, QA, QA");
+    await dialog.locator("textarea").fill("Проверка");
+    await field("timezone", "Invalid/Zone");
+    await role("switch", "Включить после создания").click();
+    await click("Создать");
+    await dialog.getByRole("alert").waitFor();
+    assert.equal((await get("phones")).length, 7);
+    await field("timezone", "Europe/Moscow");
+    await click("Создать");
+    await dialog.waitFor({state:"hidden"});
+    const created = (await get("phones")).find(p=>p.title==="Тест Pixel 8");
+    assert.ok(!created.wanted && created.state === "created" && created.proxy);
+    assert.deepEqual([created.android, created.screen.id, created.idle, created.tags, created.note, created.timezone],
+      ["13", "pixel-8", 60, ["Тесты","QA"], "Проверка", "Europe/Moscow"]);
+    const settings = async (label) => {
+      await click("Действия · "+label);
+      await role("menuitem", "Настройки телефона").click();
+      await dialog.locator("input[name=name]").waitFor();
+      assert.equal(await dialog.locator("input[name=name]").inputValue(),label);
+      assert.ok(await dialog.locator("textarea").isVisible());
+    };
+    await settings(created.title);
+    await screenshot("phone-edit");
+    await field("name", "Тест после правок");
+    await pick("Профиль экрана", "Обычный, лёгкий · 720×1520");
+    await pick("Прокси", "Указать вручную");
+    await field("address","203.0.113.70:3128");
+    await pick("Протокол","HTTP");
+    await pick("Автовыключение","Другое время");
+    await field("minutes","48");
+    await page.getByText("Оформление экрана").click();
+    await role("switch","Однотонный фон").click();
+    await click("Хвоя");
+    for (const width of [320,375,640,1366]) {
+      await page.setViewportSize({ width, height: 710 });
+      await dialog.evaluate(el=>el.scrollTop=0);
+      await noOverflow();
+      if(width===320)await screenshot("edit-mobile");
+    }
+    await save();
+    await dialog.waitFor({state:"hidden"});
+    const edited = (await get("phones")).find(p=>p.id===created.id);
+    assert.deepEqual([edited.title,edited.name,edited.wanted,edited.screen.id,edited.background,edited.idle,edited.proxy],
+        ["Тест после правок",created.name,false,"basic","pine",48,"HTTP 203.0.113.70:3128"]);
+    await settings(edited.title);
+    assert.equal(await dialog.locator("[name=minutes]").inputValue(),"48");
+    await pick("Прокси","Без прокси");
+    await save();
+    await dialog.waitFor({state:"hidden"});
+    assert.equal((await get("phones")).find(p=>p.id===created.id).proxy,null);
     assert.deepEqual(errors, []);
     console.log(
       "PASS fleet UI, real panel routes, template, free proxies, cross-layout multi-select, APK, notes, API keys",

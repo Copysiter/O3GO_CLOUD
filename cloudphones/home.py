@@ -60,6 +60,24 @@ def color(name):
         return None
 
 
+def change(name, value):
+    """Stage a launcher change for the next provisioning pass, including stopped devices."""
+    folder = device.folder(name)
+    if value == color(name):
+        return
+    stock = folder / "home-stock"
+    path = folder / "home-color"
+    if value is None:
+        stock.touch()
+        path.unlink(missing_ok=True)
+    else:
+        temp = path.with_suffix(".tmp")
+        temp.write_text(validate(value))
+        temp.replace(path)
+        stock.unlink(missing_ok=True)
+    (folder / "home-installed").unlink(missing_ok=True)
+
+
 def provision(name):
     """Called under the phone lock. Do not override later changes made in Android."""
     folder = device.STATE / name
@@ -68,6 +86,17 @@ def provision(name):
         return
     rgb = color(name)
     if rgb is None:
+        stock = folder / "home-stock"
+        if stock.exists():
+            choices = device.adb(name, "shell", "cmd", "package", "query-activities", "--brief",
+                                 "--user", "0", "-a", "android.intent.action.MAIN",
+                                 "-c", "android.intent.category.HOME").decode().splitlines()
+            launcher = next((x.strip() for x in choices if re.fullmatch(r"[\w.]+/[\w.$]+", x.strip())
+                             and not x.strip().startswith(PACKAGE + "/")), None)
+            if not launcher:
+                raise UserError("Штатный лаунчер Android не найден")
+            select_launcher(name, launcher)
+            stock.unlink()
         return
     result = device.adb(name, "install", "-r", str(APK), timeout=90)
     if b"Success" not in result:
@@ -78,10 +107,14 @@ def provision(name):
                        "-n", PACKAGE + "/.ColorReceiver", "--es", "rgb", rgb[1:])
     if b"result=1" not in reply:
         raise UserError("Android не подтвердил цвет фона")
-    device.adb(name, "shell", "cmd", "package", "set-home-activity", "--user", "0", ACTIVITY)
+    select_launcher(name, ACTIVITY)
+    mark.touch()
+
+
+def select_launcher(name, activity):
+    device.adb(name, "shell", "cmd", "package", "set-home-activity", "--user", "0", activity)
     active = device.adb(name, "shell", "cmd", "package", "resolve-activity", "--brief", "--user", "0",
                         "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME")
-    if ACTIVITY.encode() not in active:
-        raise UserError("Android не выбрал Cloudephones Home")
+    if activity.encode() not in active:
+        raise UserError("Android не подтвердил выбор лаунчера")
     device.adb(name, "shell", "input", "keyevent", "3")
-    mark.touch()

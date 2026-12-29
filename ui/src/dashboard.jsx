@@ -197,7 +197,11 @@ function Operations({ p, actions: a }) {
   )
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="square !size-7" aria-label={'Действия · ' + p.name} title="Действия">
+      <DropdownMenuTrigger
+        className="square !size-7"
+        aria-label={'Действия · ' + (p.title || p.name)}
+        title="Действия"
+      >
         <Ellipsis />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={4} className="phone-menu w-[232px]" collisionPadding={10}>
@@ -255,7 +259,7 @@ function ProxyButton({ p, actions, compact = false }) {
     <button
       className="row !gap-1.5 hover:text-blue truncate"
       onClick={() => actions.form('proxy', p)}
-      aria-label={'Прокси · ' + p.name}
+      aria-label={'Прокси · ' + (p.title || p.name)}
       title={title}
     >
       {content}
@@ -338,7 +342,7 @@ function Card({ p, actions: a, paused, tiles, groupColor, showGroup }) {
       <div className="row device-top h-[2.8125rem] justify-between pl-1">
         {a.selecting && (
           <Checkbox
-            aria-label={'Выбрать ' + p.name}
+            aria-label={'Выбрать ' + (p.title || p.name)}
             disabled={working}
             checked={selected}
             onCheckedChange={() => a.toggle(p.name)}
@@ -347,11 +351,13 @@ function Card({ p, actions: a, paused, tiles, groupColor, showGroup }) {
         <button
           className="row max-w-full text-sm font-medium"
           disabled={working}
-          title={[p.name, p.note, p.screen?.title, p.seen?.ip].filter(Boolean).join(' · ')}
+          title={[p.title !== p.name && p.title, p.name, p.note, p.screen?.title, p.seen?.ip]
+            .filter(Boolean)
+            .join(' · ')}
           onClick={select}
         >
           <span className={'dot ' + (active ? 'online' : '')} />
-          <span className="truncate">{p.name}</span>
+          <span className="truncate">{p.title || p.name}</span>
         </button>
         {working ? <LoaderCircle className="mr-1 animate-spin" /> : <Operations p={p} actions={a} />}
       </div>
@@ -361,7 +367,7 @@ function Card({ p, actions: a, paused, tiles, groupColor, showGroup }) {
         <button
           className="preview off"
           disabled={disabled}
-          aria-label={active && !pending ? 'Открыть ' + p.name : undefined}
+          aria-label={active && !pending ? 'Открыть ' + (p.title || p.name) : undefined}
           onClick={select}
         >
           <span className="power-disk">
@@ -418,7 +424,7 @@ function PhoneList({ list, actions: a }) {
               <tr key={p.name} data-phone={p.name} data-selected={names.includes(p.name)}>
                 <td className="check-col">
                   <Checkbox
-                    aria-label={'Выбрать ' + p.name}
+                    aria-label={'Выбрать ' + (p.title || p.name)}
                     checked={names.includes(p.name)}
                     disabled={working}
                     onCheckedChange={() => a.toggle(p.name)}
@@ -429,12 +435,12 @@ function PhoneList({ list, actions: a }) {
                     className="row list-phone"
                     onClick={open}
                     disabled={disabled}
-                    title={label + ' · ' + p.name}
-                    aria-label={label + ' ' + p.name}
+                    title={label + ' · ' + (p.title || p.name)}
+                    aria-label={label + ' ' + (p.title || p.name)}
                   >
                     <span className={'list-thumb' + (active ? ' active' : '')} aria-hidden="true" />
                     <span className="truncate">
-                      {p.name}
+                      {p.title || p.name}
                       <small className="line2 truncate" title={info}>
                         {info}
                       </small>
@@ -511,6 +517,7 @@ export function Devices({
       (filters.route === 'all' || !!p.proxy === (filters.route === 'proxy')) &&
       [
         p.name,
+        p.title,
         'Android ' + p.android,
         p.proxy || 'Без прокси',
         p.note,
@@ -528,6 +535,8 @@ export function Devices({
     setNames([])
     setSelecting(false)
   }
+  if (filters.sort === 'default' && list.some((p) => p.title))
+    list.sort((a, b) => (a.title || a.name).localeCompare(b.title || b.name, 'ru', { numeric: true }))
   if (filters.sort === 'android') list.sort((a, b) => +b.android - +a.android)
   if (filters.sort === 'state')
     list.sort((a, b) => Number(b.state === 'running') - Number(a.state === 'running'))

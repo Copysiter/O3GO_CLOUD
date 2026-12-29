@@ -752,7 +752,7 @@ function Editor({ page, dialog: { action, item }, data, me, close, done }) {
   const currentRole = roles?.find((r) => r.name === role)
   const selected = data.rights.filter((r) => checked.includes(r.name))
   return (
-    <Modal title={title} onClose={close} busy={busy}>
+    <Modal wide={page === 'roles' && !destructive} title={title} onClose={close} busy={busy}>
       <form className="fields" onSubmit={submit}>
         {item && (
           <Identity
@@ -854,7 +854,7 @@ function Editor({ page, dialog: { action, item }, data, me, close, done }) {
               value={role}
               onChange={setRole}
             />
-            <p className="note">
+            <p className="helper">
               {role === 'admin'
                 ? 'Полный доступ к панели и управлению пользователями.'
                 : data.rights
@@ -889,9 +889,11 @@ function Editor({ page, dialog: { action, item }, data, me, close, done }) {
                 <p className="account-hint">
                   Права доступа · {checked.length} из {data.rights.length}
                 </p>
-                {data.rights.map((r) =>
-                  choice(r, me.role !== 'admin' && (r.name === 'users' || !me.perms.includes(r.name)))
-                )}
+                <div className="form-pair permissions">
+                  {data.rights.map((r) =>
+                    choice(r, me.role !== 'admin' && (r.name === 'users' || !me.perms.includes(r.name)))
+                  )}
+                </div>
               </>
             ) : (
               <>

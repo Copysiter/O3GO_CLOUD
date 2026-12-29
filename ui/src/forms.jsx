@@ -1,72 +1,16 @@
-import { ClipboardPaste, HardDrive, Layers3, ShieldCheck, Palette, Repeat2 } from 'lucide-react'
-import { Upload, Input, useData, validApk } from './resources'
-import { types } from './proxy'
-import { Results } from './operations'
+import { ClipboardPaste, HardDrive } from 'lucide-react'
+import { Upload, validApk } from './resources'
 import { useRef, useState } from 'react'
-import { AudioLines, Copy, Cpu, ExternalLink, Eye, EyeOff, PanelTop } from './icons'
+import { AudioLines, Copy, Cpu, ExternalLink, PanelTop } from './icons'
 import { Button } from './ui/button'
 import { Choice, Field, IconButton, Message, Modal, Segment, Toggle } from './controls'
 import { api, command, notifyError, sendFile, streamModes } from './api'
-
-function Background({ value, onChange, palette, count }) {
-  const [last, setLast] = useState('auto')
-  const auto = value === 'auto'
-  const selected = auto ? palette?.next : value
-  const color = palette?.colors.find((p) => p.id === selected)
-  return (
-    <div className="grid gap-2">
-      <Toggle
-        icon={Palette}
-        label="Однотонный фон"
-        checked={!!value}
-        onChange={(on) => {
-          if (value) setLast(value)
-          onChange(on ? last : null)
-        }}
-      />
-      {value && palette && (
-        <>
-          <div className="flex items-center justify-between gap-2">
-            <button type="button" className="home-auto" aria-pressed={auto} onClick={() => onChange('auto')}>
-              <Repeat2 size={15} /> По очереди
-            </button>
-            <span className="text-right text-xs text-sub" aria-live="polite">
-              {auto && count > 1 && 'Первый фон — «'}
-              {color?.title ?? value}
-              {auto && count > 1 && '»'}
-            </span>
-          </div>
-          <div className="home-colors" role="group" aria-label="Цвет рабочего стола">
-            {palette.colors.map(({ id, title, hex }) => (
-              <button
-                type="button"
-                key={id}
-                title={title}
-                aria-label={title}
-                aria-pressed={selected === id}
-                onClick={() => onChange(id)}
-              >
-                <span style={{ backgroundColor: hex }} />
-              </button>
-            ))}
-          </div>
-          <p className="helper">
-            {count > 1 && (auto ? 'У каждого телефона свой фон.' : 'Один фон для всей группы.')}
-            {count === 1 &&
-              (auto ? 'Каждый новый телефон получит следующий цвет.' : 'Цвет закреплён за телефоном.')}
-          </p>
-        </>
-      )}
-    </div>
-  )
-}
 
 const versions = ['12', '13', '14', '15', '16']
 const androidOptions = versions.map((v) => [v, 'Android ' + v])
 const noFilter = { version: 'all', route: 'all', sort: 'default' }
 export { noFilter }
 const labels = {
-  create: ['Новый телефон', 'Создать'],
   filters: ['Фильтры и сортировка', 'Применить'],
   settings: ['Настройки', 'Сохранить'],
   text: ['Ввод текста', 'Ввести'],
@@ -78,12 +22,10 @@ const labels = {
   code: ['Регистрация Google', 'Получить код'],
 }
 const busyNames = {
-  create: 'Запуск Android. Первая загрузка образа может занять несколько минут.',
   apk: 'Устанавливаем приложение…',
   reset: 'Пересоздаём телефон…',
 }
 const doneNames = {
-  create: 'Телефон создан. Загрузка Android займёт около минуты.',
   text: 'Текст передан',
   url: 'Ссылка открыта',
   apk: 'Приложение установлено',
@@ -94,11 +36,8 @@ const doneNames = {
 }
 export default function Form({
   spec,
-  can,
   admin,
   storage,
-  group,
-  phones,
   preferences,
   previewScale,
   setPreferences,
@@ -111,28 +50,8 @@ export default function Form({
   const kind = spec.kind
   const [packages, setPackages] = useState([])
   const name = spec.phone?.name
-  const creating = kind === 'create'
-  const [server, serverError] = useData(creating ? 'server' : null)
-  const [templates, templateError] = useData(creating ? 'templates' : null)
-  const [screens, screenError] = useData(creating ? 'screens' : null)
-  const [pool, poolError] = useData(creating && can('proxy') ? 'pool' : null)
-  const [count, setCount] = useState(1),
-    [template, setTemplate] = useState((creating && spec.pick) || 'none'),
-    [screen, setScreen] = useState('basic')
-  const [poolId, setPool] = useState('manual')
-  const [results, setResults] = useState([])
-  const free = pool?.filter((x) => !x.phones.length) || []
-  const preset = templates?.find((x) => x.id === template)
-  const [picked, setPicked] = useState(undefined)
-  const background =
-    picked !== undefined ? picked : preset?.background !== undefined ? preset.background : 'auto'
-  const [android, setAndroid] = useState('13'),
-    [google, setGoogle] = useState(false),
-    [root, setRoot] = useState(false)
-  const [proxy, setProxy] = useState(''),
-    [type, setType] = useState('socks5')
-  const [show, setShow] = useState(false),
-    [busy, setBusy] = useState(''),
+  const display = spec.phone?.title || name
+  const [busy, setBusy] = useState(''),
     [error, setError] = useState(''),
     [code, setCode] = useState('')
   const [prefs, setPrefs] = useState(preferences),
@@ -158,11 +77,6 @@ export default function Form({
   const action = kind
   const [title, ok] = labels[action]
   const destructive = ['delete', 'reset', 'clear'].includes(action)
-  const changeAndroid = (v) => {
-    setAndroid(v)
-    if (!server?.google?.includes(v)) setGoogle(false)
-    if (!server?.root?.includes(v)) setRoot(false)
-  }
   const finish = (text) => {
     onClose()
     if (text) notify(text)
@@ -186,42 +100,7 @@ export default function Form({
     setError('')
     try {
       let result = {}
-      if (op === 'create') {
-        if (template !== 'none' && !preset) throw Error('Не удалось получить шаблон. Откройте форму заново.')
-        const base = values.name.trim()
-        if (poolId === 'free' && free.length < count)
-          throw Error('Недостаточно свободных прокси для всей группы')
-        const names = Array.from({ length: count }, (_, i) =>
-          count === 1 ? base : base + '-' + String(i + 1).padStart(2, '0')
-        )
-        if (names.some((n) => n.length > 24 || phones.some((p) => p.name === n)))
-          throw Error('Проверьте длину имён и совпадения с существующими телефонами')
-        const outcomes = []
-        for (const [i, n] of names.entries()) {
-          try {
-            result = await api('phones', {
-              name: n,
-              android,
-              google,
-              root,
-              screen,
-              background,
-              type,
-              group: values.group,
-              template: preset?.id,
-              pool: poolId === 'free' ? free[i].id : poolId === 'manual' ? undefined : poolId,
-              exclusive: poolId === 'free',
-              proxy: poolId === 'manual' ? proxy.trim() : '',
-            })
-            outcomes.push({ name: n, error: result.warning })
-          } catch (e) {
-            if (count === 1) throw e
-            outcomes.push({ name: n, error: e.message })
-          }
-          if (count > 1) setResults([...outcomes])
-        }
-        if (count > 1) return
-      } else if (op === 'clear') {
+      if (op === 'clear') {
         await api('events', { action: 'clear' })
       } else if (op === 'apk') {
         const f = packages[0]
@@ -239,208 +118,18 @@ export default function Form({
           op === 'text' ? { text: values.text } : op === 'url' ? { url: values.url.trim() } : {}
         )
       }
-      if (result.warning) {
-        onClose()
-        notify('Телефон создан. ' + result.warning, true)
-      } else
-        finish(
-          result.ip
-            ? (op === 'create' ? 'Телефон создан. IP через прокси: ' : 'IP телефона: ') + result.ip
-            : doneNames[op]
-        )
+      finish(result.ip ? 'IP телефона: ' + result.ip : doneNames[op])
     } catch (err) {
       setError(notifyError(err))
     } finally {
       setBusy('')
-      refresh(op === 'create')
+      refresh()
     }
   }
-  if (results.length && !busy)
-    return (
-      <Modal title="Результаты создания" onClose={onClose}>
-        <Results items={results} />
-        <Button onClick={onClose}>Закрыть</Button>
-      </Modal>
-    )
-  const loadError = serverError || templateError || screenError || poolError
-  const proxyFields = can('proxy') && (
-    <>
-      {!!pool?.length && (
-        <div className="col-span-full">
-          <Choice
-            label="Подключение"
-            value={poolId}
-            onChange={setPool}
-            options={[
-              ['manual', 'Вручную или без прокси'],
-              ...(creating ? [['free', 'Каждому свой свободный · ' + free.length]] : []),
-              ...pool.map((x) => [
-                x.id,
-                [x.title, x.proxy].filter(Boolean).join(' · ') +
-                  ' · ' +
-                  (x.phones.length ? 'занят' : 'свободен'),
-              ]),
-            ]}
-          />
-        </div>
-      )}
-      {poolId === 'manual' && (
-        <>
-          <Choice label="Протокол" name="type" options={types} value={type} onChange={setType} />
-          <Field label="Прокси · необязательно" id="proxy-value" className="col-span-full">
-            <div className="control row !pr-1">
-              <input
-                id="proxy-value"
-                className="min-w-0 flex-1 outline-none"
-                autoComplete="off"
-                spellCheck={false}
-                type={show ? 'text' : 'password'}
-                placeholder="host:port:логин:пароль"
-                name="proxy"
-                value={proxy}
-                onChange={(e) => setProxy(e.target.value)}
-              />
-              <IconButton
-                label={show ? 'Скрыть адрес' : 'Показать адрес'}
-                icon={show ? EyeOff : Eye}
-                className="size-7"
-                onClick={() => setShow(!show)}
-              />
-            </div>
-          </Field>
-        </>
-      )}
-    </>
-  )
   return (
     <Modal title={title} busy={!!busy} onClose={onClose}>
       <form id={kind} onSubmit={submit} autoComplete="off" className="fields">
         <fieldset className="fields" disabled={!!busy}>
-          {action === 'create' && (
-            <>
-              {!!templates?.length && (
-                <Choice
-                  label="Шаблон"
-                  options={[['none', 'Без шаблона'], ...templates.map((t) => [t.id, t.title])]}
-                  value={template}
-                  onChange={(id) => {
-                    setTemplate(id)
-                    setPicked(undefined)
-                  }}
-                />
-              )}
-              <Field label="Имя телефона" id="device-name">
-                <input
-                  id="device-name"
-                  placeholder="Например, pixel-01"
-                  className="control"
-                  required
-                  name="name"
-                  maxLength={24}
-                  pattern="[a-z0-9][a-z0-9\-]{0,23}"
-                  title="Строчные латинские буквы, цифры и дефис. Первый символ — буква или цифра."
-                />
-                <p className="helper">До 24 символов. Строчные латинские буквы, цифры и дефис.</p>
-              </Field>
-              <div className="grid min-w-0 grid-cols-2 gap-3">
-                <Input
-                  name="count"
-                  label="Количество"
-                  type="number"
-                  min={1}
-                  max={10}
-                  defaultValue={1}
-                  required
-                  onChange={(e) => setCount(Number(e.target.value))}
-                />
-                <Input
-                  key={template}
-                  name="group"
-                  maxLength={40}
-                  label="Группа"
-                  placeholder="Без группы"
-                  defaultValue={group || preset?.group}
-                  list="phone-groups"
-                />
-                {count > 1 && (
-                  <p className="helper col-span-full">
-                    К имени добавятся номера от -01 до -{String(count).padStart(2, '0')}.
-                  </p>
-                )}
-                {preset ? (
-                  <p className="note col-span-full">
-                    Android {preset.android} ·{' '}
-                    {screens?.find((x) => x.id === preset.screen)?.model || preset.screen} · Приложений{' '}
-                    {preset.apps.length}
-                  </p>
-                ) : (
-                  <>
-                    <div className="col-span-full">
-                      {screens?.length > 0 && (
-                        <Choice
-                          label="Размер экрана"
-                          value={screen}
-                          onChange={setScreen}
-                          options={screens.map((x) => [
-                            x.id,
-                            [x.maker, x.model, x.width + ' × ' + x.height].join(' '),
-                          ])}
-                        />
-                      )}
-                    </div>
-                    <Choice
-                      name="android"
-                      label="Версия Android"
-                      options={server?.versions?.map((v) => [v, 'Android ' + v]) || androidOptions}
-                      value={android}
-                      onChange={changeAndroid}
-                    />
-                  </>
-                )}
-                {proxyFields}
-              </div>
-              <Background
-                key={template}
-                value={background}
-                onChange={setPicked}
-                palette={server?.home}
-                count={count}
-              />
-              {!preset && (
-                <div className="grid gap-2 border-t pt-3">
-                  <Toggle
-                    icon={Layers3}
-                    label="Сервисы Google"
-                    name="google"
-                    checked={google}
-                    disabled={!server?.google?.includes(android)}
-                    onChange={setGoogle}
-                  />
-                  <Toggle
-                    icon={ShieldCheck}
-                    label="Root (Magisk)"
-                    name="root"
-                    checked={root}
-                    disabled={!admin || !server?.root?.includes(android)}
-                    onChange={setRoot}
-                  />
-                  <p className="helper">
-                    {+android < 13
-                      ? 'Сервисы Google доступны с Android 13.'
-                      : +android > 14
-                        ? 'Root доступен на Android 12–14.'
-                        : 'Эти параметры задаются при создании телефона.'}
-                  </p>
-                  {root && (
-                    <p id="rootNote" className="note">
-                      Устанавливайте только проверенные модули. Через права root они могут получить доступ к
-                      серверу и другим телефонам.
-                    </p>
-                  )}
-                </div>
-              )}
-            </>
-          )}
           {action === 'filters' && (
             <>
               <Choice
@@ -521,7 +210,7 @@ export default function Form({
             </>
           )}
           {action === 'text' && (
-            <Field id="send-text" label={'Текст для ' + name}>
+            <Field id="send-text" label={'Текст для ' + display}>
               <input
                 required
                 name="text"
@@ -546,7 +235,7 @@ export default function Form({
             </Field>
           )}
           {action === 'url' && (
-            <Field id="send-url" label={'Ссылка для ' + name}>
+            <Field id="send-url" label={'Ссылка для ' + display}>
               <input
                 id="send-url"
                 className="control"
@@ -563,7 +252,7 @@ export default function Form({
           {action === 'code' && (
             <div className="grid gap-3">
               <p>
-                Получите код Android для регистрации <b>{name}</b> в Google. После сброса он изменится.
+                Получите код Android для регистрации <b>{display}</b> в Google. После сброса он изменится.
               </p>
               {code && (
                 <>
@@ -598,21 +287,18 @@ export default function Form({
           {action === 'clear' && <p>Все записи журнала будут удалены. Телефоны и их настройки сохранятся.</p>}
           {action === 'reset' && (
             <p>
-              Все данные на устройстве <b>{name}</b> будут стёрты. Сохранятся версия Android, параметры Google
-              и Root, а также прокси.
+              Все данные на устройстве <b>{display}</b> будут стёрты. Сохранятся версия Android, параметры
+              Google и Root, а также прокси.
             </p>
           )}
           {action === 'delete' && (
             <p>
-              Телефон <b>{name}</b> будет удалён вместе со всеми приложениями и данными. Это действие нельзя
-              отменить.
+              Телефон <b>{display}</b> будет удалён вместе со всеми приложениями и данными. Это действие
+              нельзя отменить.
             </p>
           )}
         </fieldset>
-        <Results items={results} />
-        <Message error={!!(error || loadError)}>
-          {error || loadError || (busy && (busyNames[busy] || 'Выполняем команду…'))}
-        </Message>
+        <Message error={!!error}>{error || (busy && (busyNames[busy] || 'Выполняем команду…'))}</Message>
         <div className="form-end">
           {action === 'filters' && (
             <Button
@@ -632,11 +318,7 @@ export default function Form({
           {!code && (
             <Button
               type="submit"
-              disabled={
-                !!busy ||
-                (action === 'apk' && !validApk(packages)) ||
-                (creating && (!server?.versions?.length || !!loadError))
-              }
+              disabled={!!busy || (action === 'apk' && !validApk(packages))}
               variant={destructive ? 'remove' : 'primary'}
             >
               {ok}

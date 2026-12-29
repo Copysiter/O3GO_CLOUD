@@ -23,7 +23,7 @@ export function PhoneProxy({ phone, onClose, refresh, notify }) {
   const [issue, warn] = useState('')
   const [country, changeCountry] = useState('')
   const [rotating, rotate] = useState(false)
-  const heading = 'Прокси для ' + name
+  const heading = 'Прокси для ' + (phone.title || name)
   const problem = poolError || savedError
   if (problem || !saved || !pool)
     return (
@@ -105,7 +105,7 @@ export function PhoneProxy({ phone, onClose, refresh, notify }) {
           options={countryOptions(current.country).filter(([c]) => c !== current.country)}
           onChange={changeCountry}
         />
-        <p className="helper">Изменится подключение только на телефоне {name}.</p>
+        <p className="helper">Изменится подключение только на телефоне {phone.title || name}.</p>
       </Editor>
     )
   const removing = direct && !!current

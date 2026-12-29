@@ -67,8 +67,12 @@ def remove(key):
 def finish(name, template):
     """What can be set only after the phone exists. Apps wait until Android has started."""
     meta.change(name, {k: template[k] for k in LATER})
-    if template["apps"]:
-        (device.folder(name) / "apps-to-install").write_text(json.dumps(template["apps"]), encoding="utf-8")
+    queue_apps(name, template["apps"])
+
+
+def queue_apps(name, apps):
+    if apps:
+        (device.folder(name) / "apps-to-install").write_text(json.dumps(apps), encoding="utf-8")
 
 
 def install_waiting(name):

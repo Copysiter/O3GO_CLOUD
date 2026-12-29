@@ -8,6 +8,7 @@ import { Proxies } from './proxy'
 import { PhoneProxy } from './phone-proxy'
 import { Knowledge } from './knowledge'
 import { Events } from './events'
+import PhoneForm from './phone-form'
 import Form, { noFilter } from './forms'
 import { Player } from './screen'
 import { api, command, notifyError, remember, pref } from './api'
@@ -149,6 +150,7 @@ function App({ me }) {
     window.scrollTo(0, 0)
   }
   function form(kind, phone, pick) {
+    setNotice(null)
     setSpec({ kind, phone, pick })
   }
   function open(p, mode) {
@@ -177,7 +179,7 @@ function App({ me }) {
       try {
         await run(p, on ? 'start' : 'stop')
       } catch (e) {
-        failures.push(p.name + ' · ' + e.message)
+        failures.push((p.title || p.name) + ' · ' + e.message)
       }
     }
     await refresh()
@@ -197,8 +199,8 @@ function App({ me }) {
   ])
   const actions = { removeEmptyGroup, power, open, form, busy: busyPhones, can, notify, refresh }
   const common = { phones: phones || [], form, can, me, refresh, notify }
-  const custom =
-    spec && ['archive', 'storage', 'meta', 'group', 'template', 'install', 'batch'].includes(spec.kind)
+  const phoneForm = spec && ['create', 'meta'].includes(spec.kind)
+  const custom = spec && ['archive', 'storage', 'group', 'template', 'install', 'batch'].includes(spec.kind)
   return (
     <>
       <Frame
@@ -301,14 +303,14 @@ function App({ me }) {
       {spec?.kind === 'proxy' && (
         <PhoneProxy phone={spec.phone} refresh={refresh} notify={notify} onClose={() => setSpec(null)} />
       )}
-      {spec && !custom && spec.kind !== 'proxy' && (
+      {phoneForm && (
+        <PhoneForm {...common} navigate={navigate} spec={spec} group={group} onClose={() => setSpec(null)} />
+      )}
+      {spec && !phoneForm && !custom && spec.kind !== 'proxy' && (
         <Form
           spec={spec}
-          can={can}
           admin={admin}
           storage={() => form('storage')}
-          phones={phones || []}
-          group={group}
           preferences={settings}
           previewScale={(scale) => setSpec({ ...spec, scale })}
           setPreferences={(prefs) => {

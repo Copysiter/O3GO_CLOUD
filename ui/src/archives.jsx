@@ -182,7 +182,7 @@ export function StorageSettings({ onClose }) {
   )
 }
 
-export function ArchiveDialog({ names, onClose, onQueued }) {
+export function ArchiveDialog({ names, labels = names, onClose, onQueued }) {
   const { data, error: loadError } = useIndex()
   const { busy, error, submit } = useSubmit()
   const [selected, setSelected] = useState()
@@ -200,7 +200,7 @@ export function ArchiveDialog({ names, onClose, onQueued }) {
       onClose={onClose}
     >
       <div className="fields">
-        <div className="note max-h-28 overflow-auto">{names.join(', ')}</div>
+        <div className="note max-h-28 overflow-auto">{labels.join(', ')}</div>
         {data && (
           <Choice
             label="Хранилище"
@@ -264,7 +264,7 @@ function SnapshotDialog({ item, action, onClose, onQueued }) {
         <div className="note">
           <strong className="row text-foreground mb-2">
             <Smartphone />
-            {item.name}
+            {item.title || item.name}
           </strong>
           <dl className="archive-rows">
             {rows.slice(0, deleting ? 3 : rows.length).map(([label, value]) => (
@@ -340,7 +340,7 @@ export function Archives({ admin = false, onChange, onCount }) {
   const items = data?.archives || []
   const jobs = data?.jobs || []
   const visible = items.filter((a) =>
-    [a.name, a.country, a.storage, a.android, a.screen]
+    [a.title, a.name, a.country, a.storage, a.android, a.screen]
       .join(' ')
       .toLowerCase()
       .includes(search.trim().toLowerCase())
@@ -443,7 +443,9 @@ export function Archives({ admin = false, onChange, onCount }) {
                           <Smartphone />
                         </span>
                         <span className="min-w-0">
-                          <span className="block truncate text-foreground font-medium">{a.name}</span>
+                          <span className="block truncate text-foreground font-medium">
+                            {a.title || a.name}
+                          </span>
                           <span className="helper">
                             Android {a.android}
                             {a.country && ' · ' + a.country}
@@ -486,7 +488,7 @@ export function Archives({ admin = false, onChange, onCount }) {
                         </Button>
                         <IconButton
                           icon={Trash2}
-                          label={'Удалить копию ' + a.name}
+                          label={'Удалить копию ' + (a.title || a.name)}
                           disabled={busy.has(a.name)}
                           className="hover:text-destructive"
                           onClick={open('delete')}

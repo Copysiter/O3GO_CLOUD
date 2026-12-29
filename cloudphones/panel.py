@@ -2,6 +2,7 @@ import base64
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
 import sys
@@ -90,7 +91,7 @@ def image_for(android, google, root):
     return gapps.image(android) if google else images.base(android)
 
 
-def launch(name, port, android, google, root, certs, image, view, *, background=None):
+def launch(name, port, android, google, root, certs, image, view, *, background=None, start=True):
     _, _, width, height, dpi, *_ = screens.get(view)
     (device.DATA / name).mkdir(parents=True, exist_ok=True)
     # Only created here: the queue below starts phones one by one, also after a server reboot.
@@ -109,7 +110,8 @@ def launch(name, port, android, google, root, certs, image, view, *, background=
          *(["ro.setupwizard.mode=DISABLED"] if google else [])], timeout=900)
     if background:
         (device.folder(name) / "home-color").write_text(background)
-    turn_on(name)
+    if start:
+        turn_on(name)
 
 
 def turn_on(name):
@@ -136,9 +138,33 @@ def restart(name):
     turn_on(name)
 
 
-def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, *, exclusive=False, background=None):
+def check_titles(titles, existing, editing=None):
+    """Called under create_lock. User-visible names never become filesystem paths."""
+    if not isinstance(titles, list) or not 1 <= len(titles) <= 10:
+        raise UserError("За один раз можно создать от 1 до 10 телефонов")
+    taken = set()
+    for phone in existing:
+        key = phone["name"]
+        if key != editing:
+            taken.update((key, meta.read(key).get("title", key).casefold()))
+    for item in archives.store.items():
+        taken.update((item["name"], item.get("title", item["name"]).casefold()))
+    for value in titles:
+        title = meta.title(value)
+        if title.casefold() in taken:
+            raise UserError(f"Имя «{title}» уже занято в рабочем списке или архиве")
+        taken.add(title.casefold())
+    if not editing and len(existing) + len(titles) > len(ADB_PORTS):
+        raise UserError("Для создания не хватает свободных портов")
+
+
+def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, *, exclusive=False,
+           background=None, start=True, settings=None, batch=None):
     if not NAME.fullmatch(name):
         raise UserError("Имя: латинские буквы, цифры и дефис, до 24 символов")
+    if type(start) is not bool:
+        raise UserError("Неверное значение параметра запуска")
+    data = meta.validated(settings or {})
     automatic = background == "auto"
     if not automatic:
         background = home.validate(background)
@@ -154,6 +180,10 @@ def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, 
         existing = phones()
         if any(p["name"] == name for p in existing):
             raise UserError("Телефон с таким именем уже есть")
+        title = data.get("title", name)
+        check_titles(batch if batch is not None else [title], existing)
+        if batch is not None and batch[0] != title:
+            raise UserError("Неверное название первого телефона")
         if (device.DATA / name).exists() or (device.STATE / name / "id").exists():
             raise UserError("На диске остались данные этого телефона. Проверьте их перед созданием")
         used = {p["port"] for p in existing}
@@ -168,7 +198,7 @@ def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, 
         try:
             if automatic:
                 background = home.next_color()
-            launch(name, port, android, google, root, certs, image, view, background=background)
+            launch(name, port, android, google, root, certs, image, view, background=background, start=start)
         except Exception:
             if not any(p["name"] == name for p in phones()):
                 proxies.clear(port)
@@ -177,6 +207,8 @@ def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, 
                 except OSError:
                     pass
             raise
+        if data:
+            meta.change(name, data)
         if automatic:
             home.advance(background)
     return port
@@ -238,15 +270,13 @@ def _change_screen(name, view):
     device.addresses.pop(name, None)
     run(["docker", "rename", f"cp-{name}", f"old-{name}"])   # kept until the new one exists
     try:
-        launch(name, phone["port"], phone["android"], phone["google"], phone["root"], phone["certs"], image, view)
+        launch(name, phone["port"], phone["android"], phone["google"], phone["root"], phone["certs"], image, view, start=on)
     except BaseException:
         run(["docker", "rename", f"old-{name}", f"cp-{name}"])
         if on:
             turn_on(name)
         raise
     run(["docker", "rm", "-f", f"old-{name}"])
-    if not on:
-        (device.folder(name) / "on").unlink(missing_ok=True)
 
 
 def rest(name):
@@ -474,6 +504,46 @@ def log_archive(name):
         return f.read()
 
 
+def save_settings(name, body):
+    phone = find(name)
+    if "add_tag" in body:
+        body = dict(body, tags=list(dict.fromkeys(meta.read(name)["tags"] + [str(body["add_tag"])])))
+    changes = meta.validated(body)
+    if "screen" in body:
+        screens.get(str(body["screen"]))
+    if "background" in body and home.validate(body["background"]) and not home.APK.is_file():
+        raise UserError("На сервере нет пакета Cloudephones Home")
+    if "connection" in body:
+        route = body["connection"]
+        if not isinstance(route, dict) or not (route.get("pool") or isinstance(route.get("proxy"), str)):
+            raise UserError("Выберите прокси")
+    with create_lock:
+        if "connection" in body:
+            proxy = pool.get(str(route["pool"]))["proxy"] if route.get("pool") else read_proxy(route)
+        if "title" in changes and changes["title"] != meta.read(name).get("title", name):
+            check_titles([changes["title"]], phones(), name)
+        if "screen" in body:
+            _change_screen(name, str(body["screen"]))
+        if "connection" in body:
+            if proxy:
+                proxies.apply(phone["port"], proxy)
+            else:
+                proxies.clear(phone["port"])
+        meta.change(name, changes)
+        if "background" in body:
+            home.change(name, body["background"])
+    if "settings " + name in start_after:
+        start_after["settings " + name] = 1
+    if "background" in body and name in device.ready:
+        prepare_home(name)
+    if "connection" in body and proxy:
+        try:
+            return proxies.check(phone["port"])
+        except UserError as exc:
+            return {"warning": str(exc)}
+    return {}
+
+
 def act(name, body):
     kind = body.get("action")
     device.touch(name)
@@ -511,12 +581,7 @@ def act(name, body):
         return proxies.check(port)
     elif kind == "meta":
         with device.lock(name):
-            find(name)
-            if "add_tag" in body:
-                body = dict(body, tags=list(dict.fromkeys(meta.read(name)["tags"] + [str(body["add_tag"])])))
-            meta.change(name, body)
-            if "settings " + name in start_after:
-                start_after["settings " + name] = 1   # try again now
+            return save_settings(name, body)
     elif kind == "conditions":
         with device.lock(name):
             phone = find(name)
@@ -879,9 +944,14 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("pool") or body.get("proxy"):
                 self.need("proxy")
             proxy = dict(pool.get(str(body["pool"]))["proxy"]) if body.get("pool") else read_proxy(body)
-            group = meta.line(body.get("group") or "", 40, "Группа")
             template = templates.get(str(body["template"])) if body.get("template") else None
-            chosen = template or body
+            # Older clients sent default values even with a template selected.
+            # The new form sends a display title and explicitly edited fields.
+            chosen = {k: v for k, v in (template or {}).items() if k != "title"}
+            fields = (*templates.SYSTEM, *templates.LATER, "screen", "title", "note")
+            if template and "title" not in body:
+                fields = ("group",) if body.get("group") else ()
+            chosen.update({k: body[k] for k in fields if k in body})
             if chosen.get("root") and not self.admin():
                 raise Forbidden()
             if chosen.get("apps"):
@@ -890,26 +960,29 @@ class Handler(BaseHTTPRequestHandler):
                 for file in template["apps"]:
                     library.find(file)
             version = chosen.get("android", next(iter(images.versions()), ""))
-            name = str(body["name"])
+            if "name" in body:
+                name = str(body["name"])
+            else:
+                title = meta.title(body.get("title"))
+                name = title if NAME.fullmatch(title) else "phone-" + secrets.token_hex(5)
             if not NAME.fullmatch(name):
                 raise UserError("Недопустимое имя телефона")
             with device.lock(name):
                 port = create(name, proxy, str(version),
-                          chosen.get("google") is True, chosen.get("root") is True, chosen.get("certs") is True,
+                              chosen.get("google") is True, chosen.get("root") is True, chosen.get("certs") is True,
                               str(chosen.get("screen") or screens.BASIC), exclusive=body.get("exclusive") is True,
-                              background=body.get("background", chosen.get("background", "auto")))
+                              background=body.get("background", chosen.get("background", "auto")),
+                              start=body.get("start", True), settings=chosen, batch=body.get("batch"))
                 if template:
-                    templates.finish(name, template)
-                if group:
-                    meta.change(name, {"group": group})
+                    templates.queue_apps(name, template["apps"])
             result = {}
             if proxy:
                 try:
                     result = proxies.check(port)
                 except UserError as e:
                     result["warning"] = str(e)
-            report(self.who["name"], "create", str(body["name"]), "warning" if result.get("warning") else "info")
-            return self.reply(200, result)
+            report(self.who["name"], "create", name, "warning" if result.get("warning") else "info")
+            return self.reply(200, {**result, "name": name})
         if self.path == "/api/checks":
             self.need("checks")
             if body.get("stop") is True:
@@ -998,6 +1071,8 @@ class Handler(BaseHTTPRequestHandler):
             if action not in ACTION_PERM:
                 raise UserError("Неизвестная команда")
             self.need(ACTION_PERM[action])
+            if action == "meta" and "connection" in body:
+                self.need("proxy")
             name = m[1]
             if not NAME.fullmatch(name):
                 raise UserError("Недопустимое имя телефона")

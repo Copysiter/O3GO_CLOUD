@@ -209,6 +209,7 @@ export function Knowledge({ page, navigate, can, notify }) {
           </Editor>
         ) : (
           <Editor
+            wide
             title={modal.id ? 'Изменить запись' : 'Новая запись'}
             onClose={close}
             onSave={async (v) => {

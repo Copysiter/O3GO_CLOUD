@@ -14,6 +14,7 @@ from contextlib import suppress
 from pathlib import Path
 
 import device
+import meta
 import proxies
 import screens
 from archive_storage import DATA, NAME, ArchiveError, S3, Store, checksum, encoded, settings, sync, write
@@ -121,7 +122,7 @@ class Service:
             items = []
             for item in self.store.items():
                 folder = self.store.path / item["id"]
-                items.append({**{k: item[k] for k in PUBLIC},
+                items.append({**{k: item[k] for k in PUBLIC}, "title": item.get("title", item["name"]),
                               "active": item["name"] in live,
                               "restored": (folder / "restored").exists()})
         return {"archives": sorted(items, key=lambda a: -a["created"]), "jobs": jobs,
@@ -259,6 +260,7 @@ class Service:
                             screen=phone["screen"]["id"], proxy=bool(proxy),
                             country=proxies.country_of(proxy) if proxy else None,
                             **{k: phone[k] for k in ("android", "google", "root", "certs", "port")})
+                item["title"] = meta.read(name).get("title", name)
                 if storage == "s3":
                     item["target"] = {k: config[k] for k in ("bucket", "prefix", "region")}
                 self._stage(name, "Запись и чтение из S3" if storage == "s3" else "Сохранение на сервере")

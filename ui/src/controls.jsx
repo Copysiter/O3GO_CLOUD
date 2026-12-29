@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, useRef, useEffect } from 'react'
 import { Check, CircleAlert, LoaderCircle, X } from './icons'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from './ui/dialog'
@@ -71,7 +71,17 @@ export function Toggle({ label, checked, onChange, disabled, name, icon: Icon })
     </div>
   )
 }
-export function Modal({ title, children, onClose, busy = false, player = false, head, description, style }) {
+export function Modal({
+  title,
+  children,
+  onClose,
+  busy = false,
+  wide = false,
+  player = false,
+  head,
+  description,
+  style,
+}) {
   return (
     <Dialog
       open
@@ -80,7 +90,7 @@ export function Modal({ title, children, onClose, busy = false, player = false, 
       }}
     >
       <DialogContent
-        className={player ? 'player' : ''}
+        className={player ? 'player' : cn('form-dialog', wide && 'wide')}
         style={style}
         showCloseButton={false}
         onInteractOutside={(e) => {
@@ -90,7 +100,7 @@ export function Modal({ title, children, onClose, busy = false, player = false, 
           if (player || matchMedia('(pointer:coarse)').matches) e.preventDefault()
         }}
       >
-        <div className={cn('row justify-between', player && 'player-top border-b')}>
+        <div className={cn('row justify-between', player ? 'player-top border-b' : 'form-head')}>
           <div className="row flex-1">
             {player && <span className="dot online" aria-hidden />}
             <DialogTitle className={player ? 'truncate !pr-0' : ''}>{title}</DialogTitle>
@@ -111,9 +121,17 @@ export function Modal({ title, children, onClose, busy = false, player = false, 
   )
 }
 export function Message({ error, children }) {
+  const box = useRef(null)
+  useEffect(() => {
+    if (error && box.current?.closest('.form-dialog')) box.current.scrollIntoView({ block: 'nearest' })
+  }, [error, children])
   if (!children) return null
   return (
-    <div role={error ? 'alert' : 'status'} className={cn('row items-start', error ? 'alert' : 'progress')}>
+    <div
+      ref={box}
+      role={error ? 'alert' : 'status'}
+      className={cn('row items-start', error ? 'alert' : 'progress')}
+    >
       {error ? <CircleAlert /> : <LoaderCircle className="animate-spin" />}
       <span>{children}</span>
     </div>

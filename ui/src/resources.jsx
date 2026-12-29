@@ -209,7 +209,16 @@ export function Input({ label, name, ...props }) {
     </Field>
   )
 }
-export function Editor({ title, children, onClose, onSave, submit = 'Сохранить', danger, blocked = false }) {
+export function Editor({
+  wide,
+  title,
+  children,
+  onClose,
+  onSave,
+  submit = 'Сохранить',
+  danger,
+  blocked = false,
+}) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('')
   const save = async (e) => {
@@ -227,7 +236,7 @@ export function Editor({ title, children, onClose, onSave, submit = 'Сохра�
     }
   }
   return (
-    <Modal title={title} busy={busy} onClose={onClose}>
+    <Modal wide={wide} title={title} busy={busy} onClose={onClose}>
       <form className="fields" onSubmit={save} autoComplete="off">
         <fieldset disabled={busy} className="fields">
           {children}
@@ -266,7 +275,7 @@ export function TargetList({ phones, names, setNames }) {
       {phones.map((p) => (
         <Toggle
           key={p.name}
-          label={p.name}
+          label={p.title || p.name}
           checked={names.includes(p.name)}
           onChange={(on) => setNames(on ? [...names, p.name] : names.filter((n) => n !== p.name))}
         />
@@ -282,7 +291,12 @@ export function Installed({ phones }) {
     return <p className="panel p-8 text-center text-sub">Включите телефон, чтобы увидеть его приложения.</p>
   return (
     <section className="grid gap-4">
-      <Choice label="Телефон" value={name} onChange={select} options={online.map((p) => [p.name, p.name])} />
+      <Choice
+        label="Телефон"
+        value={name}
+        onChange={select}
+        options={online.map((p) => [p.name, p.title || p.name])}
+      />
       <Packages key={name} name={name} />
     </section>
   )
@@ -511,8 +525,19 @@ export function Resources({ page, phones, can, form, notify, refresh }) {
         ) : page === 'apps' ? (
           <LibraryUpload existing={rows} reload={reload} close={close} />
         ) : (
-          <Editor title={add} onClose={close} onSave={(v) => mutate({ ...v, phones: Number(v.phones) })}>
-            <Input name="name" label="Программа" required maxLength={40} />
+          <Editor
+            title="Новый ключ API"
+            submit="Создать ключ"
+            onClose={close}
+            onSave={(v) => mutate({ ...v, phones: Number(v.phones) })}
+          >
+            <Input
+              name="name"
+              label="Название программы"
+              placeholder="Например, Проверка сборок"
+              required
+              maxLength={40}
+            />
             <Choice
               label="Права ключа"
               name="rights"
@@ -520,16 +545,30 @@ export function Resources({ page, phones, can, form, notify, refresh }) {
               value={modal.rights || 'view'}
               onChange={(rights) => edit({ ...modal, rights })}
             />
-            <Input name="group" list="phone-groups" label="Группа" placeholder="Все группы" maxLength={40} />
+            <p className="helper">
+              {modal.rights === 'create'
+                ? 'Можно создавать временные телефоны и управлять ими.'
+                : modal.rights === 'control'
+                  ? 'Можно управлять доступными телефонами.'
+                  : 'Только просмотр состояния телефонов.'}
+            </p>
+            <Input
+              name="group"
+              list="phone-groups"
+              label="Группа телефонов"
+              placeholder="Все группы"
+              maxLength={40}
+            />
             <Input
               name="phones"
-              label="Одновременно телефонов"
+              label="Одновременных броней"
               type="number"
               min={1}
               max={100}
               defaultValue={1}
               required
             />
+            <p className="helper">Без группы программа увидит все телефоны.</p>
           </Editor>
         ))}
       {secret && (

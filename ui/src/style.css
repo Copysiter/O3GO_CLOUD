@@ -382,7 +382,9 @@
     background: var(--active);
     color: var(--fg);
     border-radius: 50%;
-    transition: background-color .15s, color .15s;
+    transition:
+      background-color 0.15s,
+      color 0.15s;
   }
   .power-disk svg.lucide {
     width: 1.28rem;
@@ -597,6 +599,9 @@
 [data-slot='dropdown-menu-checkbox-item'] svg.lucide {
   width: 16px;
   height: 16px;
+}
+[data-slot='switch'] {
+  transition-property: background-color, border-color, box-shadow;
 }
 [data-slot='switch'][data-state='checked'] {
   background: #537dd5;
@@ -2089,4 +2094,147 @@
   .home-colors button {
     min-height: 42px;
   }
+}
+
+/* Shared dialog geometry. The device player has its own layout. */
+:root[data-scale] [data-slot='dialog-content'].form-dialog {
+  --form-pad: 24px;
+  --form-gap: 16px;
+  width: min(var(--form-width), 100% - 24px);
+  max-height: calc(100dvh - 40px);
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 var(--form-pad) var(--form-pad);
+  gap: 12px;
+  scroll-padding-block: 74px 82px;
+}
+:root[data-scale='compact'] [data-slot='dialog-content'].form-dialog {
+  --form-pad: 20px;
+  --form-gap: 13px;
+}
+.form-dialog.wide {
+  --form-width: 624px;
+}
+:root[data-scale] [data-slot='dialog-content'].form-dialog:has(.form-end) {
+  padding-bottom: 0;
+}
+.form-dialog .form-head,
+.form-dialog .form-end {
+  position: sticky;
+  z-index: 1;
+  background: var(--pop);
+}
+.form-dialog .form-head {
+  top: 0;
+  z-index: 2;
+  padding: calc(var(--form-pad) - 2px) 0 10px;
+}
+.form-dialog .form-end {
+  bottom: 0;
+  padding: 12px 0 calc(var(--form-pad) - 4px);
+  margin-top: -5px;
+  gap: 9px;
+}
+.form-dialog .fields,
+.form-stack,
+.form-toggles {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--form-gap);
+}
+.form-dialog .fields > *,
+.form-pair > *,
+.form-stack > *,
+.form-head > * {
+  min-width: 0;
+}
+.form-stack {
+  gap: 14px;
+}
+.form-toggles {
+  gap: 10px;
+}
+.form-dialog .option {
+  min-height: 32px;
+}
+.form-dialog .field {
+  align-content: start;
+}
+.form-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px;
+}
+.form-pair.compact {
+  grid-template-columns: minmax(0, 1fr) 100px;
+}
+.details-group {
+  border-top: 1px solid var(--edge);
+  padding-top: 14px;
+}
+.details-group summary {
+  cursor: pointer;
+  color: var(--sub);
+  font-weight: 500;
+  font-size: 0.8rem;
+}
+.details-group[open] summary {
+  margin-bottom: 14px;
+}
+.form-dialog .control,
+.form-dialog [data-slot='select-trigger'] {
+  background: var(--bg);
+}
+.form-dialog .control[list] {
+  padding-right: 12px;
+}
+.form-dialog .form-stack .btn {
+  white-space: normal;
+  height: auto;
+  min-height: var(--field-height);
+  padding-block: 8px;
+}
+@media (max-width: 610px) {
+  :root[data-scale] [data-slot='dialog-content'].form-dialog {
+    --form-pad: 18px;
+    --form-gap: 13px;
+    max-height: calc(100dvh - 24px);
+  }
+  .form-pair:not(.compact),
+  .form-dialog .px-fields:not(.address-fields) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+@media (max-height: 430px) {
+  .form-dialog .form-head,
+  .form-dialog .form-end {
+    position: static;
+  }
+  :root[data-scale] [data-slot='dialog-content'].form-dialog {
+    scroll-padding-block: 10px;
+  }
+}
+
+body:has(.form-dialog[data-state='open']) .panel-notice {
+  display: none;
+}
+.permissions {
+  gap: 11px 20px;
+}
+.check-variants {
+  gap: 8px;
+}
+.check-variants .option {
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+}
+.check-variants .option:has([aria-checked='true']) {
+  background: color-mix(in srgb, var(--blue) 9%, transparent);
+  border-color: color-mix(in srgb, var(--blue) 65%, var(--line));
+}
+.form-dialog .option label {
+  min-width: 0;
+  flex: 1;
 }

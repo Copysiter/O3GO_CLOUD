@@ -155,6 +155,9 @@ def main():
             return b"90: demo0:"
         if a[:2] == ["docker", "exec"]:
             return b"1" if a[-1] == "sys.boot_completed" else b""
+        if a[:2] == ["docker", "rename"]:
+            box[a[3]] = box.pop(a[2])
+            return b""
         if a[:2] == ["docker", "rm"]:
             box.pop(a[-1], None)
             return b""

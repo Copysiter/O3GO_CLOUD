@@ -54,6 +54,34 @@ class FleetTests(unittest.TestCase):
         self.assertNotIn(token,str(api.overview()))
         return api.who("Bearer "+token), token
 
+    def test_phone_titles_and_settings(self):
+        with patch.object(panel.archives.store, "items", return_value=[{"name":"old", "title":"Архив"}]):
+            meta.change("first", {"title":"Телефон 1"})
+            panel.check_titles(["Телефон 1"], self.rows, "first")
+            for names in (["old"], ["АРХИВ"], ["телефон 1"], ["first"], ["a", "A"],
+                          ["a", "second"], ["a"] * 11, ["  "], ["a/b"], ["a" * 25]):
+                self.assertRaises(proxies.UserError, panel.check_titles, names, self.rows)
+            for invalid in ({"timezone": "Europe/Unknown"}, {"locale": "RU"},
+                            {"idle": 2}, {"tags": ["a" * 31]}, {"note": "n" * 1001}):
+                self.assertRaises(proxies.UserError, meta.change, "first", invalid | {"title": "other"})
+            self.assertEqual(meta.read("first")["title"], "Телефон 1")
+
+    def test_home_change_and_stock(self):
+        folder = device.folder("first")
+        (folder / "home-installed").touch()
+        home.change("first", "teal")
+        self.assertEqual(home.color("first"), "teal")
+        self.assertFalse((folder / "home-installed").exists())
+        home.change("first", None)
+        self.assertIsNone(home.color("first"))
+        launcher = b"com.example.launcher/.Home"
+        choices = home.ACTIVITY.encode() + b"\n  " + launcher
+        with patch.object(device, "adb", side_effect=[choices, b"", launcher, b""]) as adb:
+            home.provision("first")
+            self.assertEqual(adb.call_args_list[1].args[-1], launcher.decode())
+            home.provision("first")
+            self.assertEqual(adb.call_count, 4)
+
     def test_home_color_provisioning(self):
         for invalid in ("#abc", "#abcdef ", "111111", "#000000;id", True, 123, ["#abcdef"]):
             with self.assertRaises(proxies.UserError):

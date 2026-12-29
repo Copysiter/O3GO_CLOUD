@@ -2,6 +2,7 @@
 import json
 import re
 import threading
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import device
 from proxies import UserError
@@ -57,8 +58,17 @@ def line(value, limit, what):
     return value
 
 
-def change(name, new):
-    data = read(name)
+def title(value):
+    text = line(value, 24, "Название телефона") if isinstance(value, str) else ""
+    if not text or re.search(r"[\\/<>]", text):
+        raise UserError("Введите название до 24 символов без служебных знаков")
+    return text
+
+
+def validated(new):
+    data = {}
+    if "title" in new:
+        data["title"] = title(new["title"])
     if "group" in new:
         data["group"] = line(new["group"], 40, "Группа")
     if "tags" in new:
@@ -75,11 +85,21 @@ def change(name, new):
             value = str(new[key]).strip()
             if value and not pattern.fullmatch(value):
                 raise UserError("Неверное значение. " + what)
+            if key == "timezone" and value:
+                try:
+                    ZoneInfo(value)
+                except (ZoneInfoNotFoundError, ValueError):
+                    raise UserError("Выберите часовой пояс из списка") from None
             data[key] = value
     if "idle" in new:
         if type(new["idle"]) is not int or not (new["idle"] == 0 or 5 <= new["idle"] <= 1440):
             raise UserError("Автовыключение: от 5 до 1440 минут или 0")
         data["idle"] = new["idle"]
+    return data
+
+
+def change(name, new):
+    data = read(name) | validated(new)
     path = device.folder(name) / "meta.json"
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")

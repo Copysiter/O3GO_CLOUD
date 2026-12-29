@@ -1,38 +1,14 @@
 import { useState } from 'react'
-import { Choice, Field, Message, Modal, Toggle } from './controls'
+import { Choice, Message, Modal, Toggle } from './controls'
 import { Button } from './ui/button'
 import { api, command } from './api'
 import { eachLimit, Input, Editor, TargetList, useData } from './resources'
 import { ArchiveDialog, StorageSettings } from './archives'
 
-const PLACES = {
-  NL: ['Europe/Amsterdam', 'nl-NL'],
-  DE: ['Europe/Berlin', 'de-DE'],
-  US: ['America/New_York', 'en-US'],
-  GB: ['Europe/London', 'en-GB'],
-  FR: ['Europe/Paris', 'fr-FR'],
-  ES: ['Europe/Madrid', 'es-ES'],
-  IT: ['Europe/Rome', 'it-IT'],
-  PL: ['Europe/Warsaw', 'pl-PL'],
-  RU: ['Europe/Moscow', 'ru-RU'],
-  KZ: ['Asia/Almaty', 'ru-KZ'],
-  UA: ['Europe/Kyiv', 'uk-UA'],
-  BY: ['Europe/Minsk', 'ru-BY'],
-  TR: ['Europe/Istanbul', 'tr-TR'],
-  BR: ['America/Sao_Paulo', 'pt-BR'],
-  CA: ['America/Toronto', 'en-CA'],
-  CZ: ['Europe/Prague', 'cs-CZ'],
-  AT: ['Europe/Vienna', 'de-AT'],
-  SE: ['Europe/Stockholm', 'sv-SE'],
-  FI: ['Europe/Helsinki', 'fi-FI'],
-  AE: ['Asia/Dubai', 'ar-AE'],
-  IN: ['Asia/Kolkata', 'en-IN'],
-}
-const ids = (items) => items.map((p) => [p.name, p.name])
+const ids = (items) => items.map((p) => [p.name, p.title || p.name])
 const fileOpts = (items) => items.map((x) => [x.file, x.file])
 const titles = {
   group: 'Создать группу телефонов',
-  meta: 'Настройки телефона',
   template: 'Сохранить шаблон',
   install: 'Установить приложение',
 }
@@ -44,18 +20,14 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify }) 
   const list = from(p),
     chosen = list.map((p) => p.name)
   const [names, setNames] = useState(chosen)
+  const label = (name) => phones.find((p) => p.name === name)?.title || name
   const batch = kind === 'batch'
   const action = batch ? pick.id : kind === 'group' ? 'meta' : kind
   const [apps, appError] = useData(['template', 'install'].includes(action) ? 'apps' : null)
-  const [screens, screenError] = useData(kind === 'meta' ? 'screens' : null)
   const [pool, proxyError] = useData(action === 'pool' ? 'pool' : null)
   const [source, setSource] = useState(chosen[0] || '')
-  const [screen, setScreen] = useState(p?.screen?.id || 'basic')
   const [files, choose] = useState([])
   const [file, setFile] = useState((kind === 'install' && pick) || '')
-  const [locale, setLocale] = useState(p?.locale || '')
-  const [zone, setZone] = useState(p?.timezone || '')
-  const place = PLACES[p?.seen?.country]
   const [mode, setMode] = useState('normal')
   const [conditions] = useData(action === 'network' ? 'conditions' : null)
   const [service, setService] = useState(false)
@@ -69,7 +41,10 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify }) 
   const danger = ['reset', 'delete', 'direct', 'accessibility'].includes(action)
   const [confirm, setConfirm] = useState(false)
   if (kind === 'storage') return <StorageSettings onClose={onClose} />
-  if (kind === 'archive') return <ArchiveDialog names={chosen} onQueued={() => refresh()} onClose={onClose} />
+  if (kind === 'archive')
+    return (
+      <ArchiveDialog names={chosen} labels={chosen.map(label)} onQueued={() => refresh()} onClose={onClose} />
+    )
   const finish = () => {
     if (typeof pick === 'function') pick()
     refresh()
@@ -83,26 +58,6 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify }) 
         notify('Группа создана')
         return
       }
-    }
-    if (kind === 'meta') {
-      if (screen !== (p.screen?.id || 'basic') && !confirm)
-        throw Error('Подтвердите перезапуск при смене экрана')
-      const { group, tags, note, locale, timezone, idle } = values
-      await command(p.name, 'meta', {
-        group,
-        tags: tags
-          .split(',')
-          .map((t) => t.trim())
-          .filter(Boolean),
-        note,
-        locale,
-        timezone,
-        idle: Number(idle),
-      })
-      if (screen !== (p.screen?.id || 'basic')) await command(p.name, 'screen', { screen })
-      notify('Параметры сохранены')
-      finish()
-      return
     }
     if (kind === 'template') {
       await api('templates', { phone: source, title: values.title, apps: files })
@@ -143,12 +98,12 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify }) 
     })
     finish()
     if (outcomes.length === 1 && !outcomes[0].error) {
-      notify(names[0] + ' · ' + (outcomes[0].detail || 'Готово'))
+      notify(label(names[0]) + ' · ' + (outcomes[0].detail || 'Готово'))
       return
     }
     return false
   }
-  const error = appError || screenError || proxyError
+  const error = appError || proxyError
   const eligible = phones.filter(
     (p) => !p.lease && !p.archiving && !p.checking && (kind !== 'install' || p.state === 'running')
   )
@@ -159,7 +114,7 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify }) 
         title={'Готово · ' + result.filter((x) => !x.error).length + ' из ' + names.length}
         onClose={onClose}
       >
-        <Results items={result} />
+        <Results items={result.map((x) => ({ ...x, name: label(x.name) }))} />
         <Button onClick={onClose}>Закрыть</Button>
       </Modal>
     )
@@ -170,9 +125,7 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify }) 
       onClose={onClose}
       danger={danger}
       blocked={
-        !!error ||
-        (action === 'pool' && !enough) ||
-        (!['template', 'meta', 'group'].includes(kind) && !names.length)
+        !!error || (action === 'pool' && !enough) || (!['template', 'group'].includes(kind) && !names.length)
       }
       submit={batch ? pick.title : kind === 'install' ? 'Установить' : 'Сохранить'}
     >
@@ -209,81 +162,11 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify }) 
           )}
         </>
       )}
-      {kind === 'meta' && (
-        <>
-          <strong>{p.name}</strong>
-          <Input name="group" list="phone-groups" label="Группа" defaultValue={p.group} maxLength={40} />
-          <Input name="tags" label="Метки через запятую" defaultValue={p.tags?.join(', ')} />
-          <Field label="Заметка" id="device-note">
-            <textarea
-              className="control multiline"
-              id="device-note"
-              name="note"
-              maxLength={1000}
-              defaultValue={p.note}
-            />
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              name="locale"
-              label="Язык"
-              placeholder="ru-RU"
-              value={locale}
-              onChange={(e) => setLocale(e.target.value)}
-            />
-            <Input
-              name="timezone"
-              label="Часовой пояс"
-              placeholder="Europe/Moscow"
-              value={zone}
-              onChange={(e) => setZone(e.target.value)}
-            />
-          </div>
-          {place && (
-            <Button
-              onClick={() => {
-                setZone(place[0])
-                setLocale(place[1])
-              }}
-              title="Подставить язык и пример часового пояса. Сверьте регион перед сохранением."
-            >
-              Подставить по стране прокси · {p.seen.country}
-            </Button>
-          )}
-          <Input
-            name="idle"
-            label="Выключение при простое, мин"
-            type="number"
-            min={0}
-            max={1440}
-            defaultValue={p.idle || 0}
-          />
-          <p className="helper">
-            0 отключает таймер. Допустимо от 5 до 1440 минут. Новый язык может потребовать перезапуска
-            Android.
-          </p>
-          {screens && (
-            <Choice
-              label="Размер экрана"
-              value={screen}
-              options={screens.map((x) => [x.id, [x.maker, x.model, x.width + ' × ' + x.height].join(' ')])}
-              onChange={setScreen}
-            />
-          )}
-          {screen !== (p.screen?.id || 'basic') && (
-            <Toggle
-              label="Пересоздать контейнер с сохранением данных"
-              checked={confirm}
-              onChange={setConfirm}
-            />
-          )}
-        </>
-      )}
       {batch && (
         <>
           <div className="batch-context">
             <strong>Выбрано телефонов · {names.length}</strong>
-            <p className="helper">{names.join(', ')}</p>
+            <p className="helper">{names.map(label).join(', ')}</p>
           </div>
           <p className="helper">{pick.help}</p>
           {action === 'add_tag' && <Input name="tag" label="Метка" required maxLength={30} />}
@@ -351,7 +234,7 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify }) 
               <div className="batch-plans">
                 {names.map((name, i) => (
                   <div key={name}>
-                    <span>{name}</span>
+                    <span>{label(name)}</span>
                     <b>{proxyTitle(shared || free?.[i])}</b>
                   </div>
                 ))}
@@ -403,7 +286,7 @@ export function Operations({ spec, phones, can, me, onClose, refresh, notify }) 
           <TargetList phones={eligible} names={names} setNames={setNames} />
         </>
       )}
-      <Results items={result} />
+      <Results items={result.map((x) => ({ ...x, name: label(x.name) }))} />
     </Editor>
   )
 }
