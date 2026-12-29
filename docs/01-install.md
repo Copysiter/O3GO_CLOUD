@@ -67,12 +67,25 @@ ssh -i $k -L 8200:127.0.0.1:8200 -L 8000:127.0.0.1:18000 root@IP
 ```bash
 systemctl status cloudphones            # панель работает?
 journalctl -u cloudphones -n 50         # ошибки панели
+systemctl list-timers 'cloudphones-*'   # периодические проверки
+journalctl -b -u cloudphones-host -u dev-binderfs.mount
+journalctl -b -u ws-scrcpy-web -u cloudphones-video-check
+cat /run/cloudphones-host.status        # ok или причина ожидания
+curl -fsS http://127.0.0.1:18000/healthz
 docker ps -a                            # телефоны
 docker logs cp-ИМЯ                      # лог телефона
 docker stats --no-stream                # память и процессор
 systemctl status cloudphone-proxy@5601  # прокси телефона (номер порта)
 ```
 
-## 5. После теста
+## 5. Восстановление после обновлений и перезагрузки
+
+На Ubuntu с `linux-image-virtual` установщик добавляет `linux-image-generic` той же версии, если она есть в APT. Этот метапакет включает `linux-modules-extra` при обновлениях ядра. Загрузка Binder настроена в `/etc/modules-load.d/cloudphones.conf`, монтирование `/dev/binderfs` запланировано до Docker. Служба `cloudphones-adb` запускает локальный ADB.
+
+`cloudphones-host` при старте и примерно раз в минуту проверяет устройства Binder, Docker, изоляцию сети телефонов и ADB. При необходимости она ставит отсутствующие системные утилиты и `linux-modules-extra` для запущенного ядра, загружает модуль, монтирует binderfs, создаёт отсутствующую сеть и запускает ADB. Для установки пакетов нужны доступные репозитории Ubuntu. Существующую сеть с другими параметрами служба сохраняет и сообщает о проблеме. Автоматический ремонт не перезапускает общий Docker и не перезагружает хост.
+
+Пока проверка не пройдена или её результат старше трёх минут, очередь запуска Android ждёт. Причина видна на карточке телефона и в журнале панели. После восстановления запускаются только телефоны, отмеченные для включения. Просмотр панели при сбое Binder остаётся доступен. Порядок проверки видеосервиса описан в [инструкции по видео](video.md).
+
+## 6. После теста
 
 Сервер надо **удалить**: Delete в Hetzner, Terminate в AWS. За выключенный деньги списываются дальше.

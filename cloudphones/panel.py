@@ -28,6 +28,7 @@ import device
 import files
 import gapps
 import home
+import host_health
 import images
 import knowledge
 import library
@@ -57,6 +58,8 @@ NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,23}")
 KEYS = {"back": 4, "home": 3, "recent": 187, "enter": 66, "delete": 67, "power": 26}
 create_lock, typing_lock = threading.Lock(), threading.Lock()
 notes, start_after = {}, {}
+HOST_STATUS = os.environ.get("CP_HOST_STATUS")
+HOST_WAIT = "Ожидание сервера. "
 
 # Unlisted phone actions are rejected before dispatch.
 ACTION_PERM = {"start": "control", "stop": "control", "restart": "control", "log": "control",
@@ -322,6 +325,19 @@ def start_next():
              and time.time() >= start_after.get(p["name"], 0)]
     if not queue:
         return False
+    if HOST_STATUS:
+        problem = host_health.problem(Path(HOST_STATUS))
+        for phone in queue:
+            key = phone["name"]
+            note = notes.get(key, "")
+            if problem and note != HOST_WAIT + problem:
+                notes[key] = HOST_WAIT + problem
+                report("Система", notes[key], key, "warning")
+            elif not problem and note.startswith(HOST_WAIT):
+                notes.pop(key, None)
+                report("Система", "Сервер готов к запуску Android", key)
+        if problem:
+            return False
     name = min(queue, key=lambda p: (start_after.get(p["name"], 0), p["name"]))["name"]
     start_after[name] = time.time() + 60
     device.ready.discard(name)
