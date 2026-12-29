@@ -1,4 +1,5 @@
 import re
+import time
 import zipfile
 import zlib
 
@@ -74,7 +75,19 @@ def add_certs(name):
     done = device.folder(name) / "certs"
     if done.exists():
         return False
-    install(name, files.get("trustusercerts.zip"))
+    # On a freshly booted Magisk the first installer invocation can report
+    # "Done" before all module files are unpacked.  Do not leave a marker for
+    # an empty shell: verify the payload and retry the install if needed.
+    for attempt in range(3):
+        install(name, files.get("trustusercerts.zip"))
+        check = device.as_root(
+            name, f"[ -f /data/adb/modules/{CERT_MODULE}/service.sh ] && "
+                  f"[ -f /data/adb/modules/{CERT_MODULE}/post-fs-data.sh ] && echo OK", timeout=30)
+        if check.strip() == b"OK":
+            break
+        time.sleep(2)
+    else:
+        raise UserError("Модуль сертификатов установился не полностью")
     done.touch()
     return True
 
