@@ -230,7 +230,8 @@ async function main() {
     await page.locator("#screen:visible").click();
     await page.mouse.wheel(0, 120);
     await click("Инструменты");
-    assert.equal(await page.locator(".tool-link").count(), 1);
+    // A viewer can inspect the model / masking section (read-only) as well as diagnostics.
+    assert.equal(await page.locator(".tool-link").count(), 2);
     assert.equal(commands.length, before);
     await page.waitForTimeout(1700);
     const idle = frames;
