@@ -298,7 +298,7 @@ def _bridge():
         return _HOST_BRIDGE
     for line in subprocess.check_output(["ip", "-o", "-4", "addr", "show"], text=True).splitlines():
         if "10.77.0.1/" in line:
-            _HOST_BRIDGE = line.split(":")[1].strip()
+            _HOST_BRIDGE = line.split(":", 1)[1].split()[0].strip()
             return _HOST_BRIDGE
     raise UserError("Не найдена сеть телефонов 10.77.0.0/24")
 
@@ -382,6 +382,9 @@ class _HostCapture:
                 if now - self.last_poll >= 20:
                     self.port_apps = _port_apps(self.name)
                     self.last_poll = now
+            if not self.stop.is_set() and self.proc.poll() is not None:
+                host_status[self.name] = f"ошибка хостового захвата (tcpdump {self.proc.returncode})"
+                errors[self.name] = "tcpdump завершился до остановки"
         except (OSError, UserError) as exc:
             host_status[self.name] = "ошибка хостового захвата"
             errors[self.name] = str(exc)[:300]
