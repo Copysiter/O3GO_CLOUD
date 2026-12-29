@@ -6,11 +6,11 @@
 ## Главный принцип
 
 Не создавать Gmail-адрес в форме Google. На шаге **«Crea una dirección de
-correo electrónico»** нужно нажать **«Usar un número de teléfono celular»**.
+correo electrónico (Создайте адрес электронной почты)»** нужно нажать **«Usar un número de teléfono celular (Использовать номер мобильного телефона)»**.
 Тогда Google просит номер и присылает SMS-код. Это и есть путь без QR.
 
-Если выбрать предложенный Gmail, ввести пароль и нажать «Siguiente», Google
-может показать **«Verifica algunos datos antes de crear una cuenta»** с QR.
+Если выбрать предложенный Gmail, ввести пароль и нажать «Siguiente (Далее)», Google
+может показать **«Verifica algunos datos antes de crear una cuenta (Подтвердите некоторые данные перед созданием аккаунта)»** с QR.
 Это не наша ветка: нужно вернуться и выбрать номер телефона, а не Gmail.
 
 ## Что нужно до начала
@@ -25,36 +25,36 @@ correo electrónico»** нужно нажать **«Usar un número de teléfono
   просить его у пользователя нужно только когда форма уже открыта на поле
   номера. После отправки сразу запросить у пользователя 6-значный код.
 - Новое уникальное имя для аккаунта. Многоразовый номер Google не примет
-  («Este número de teléfono ya se usó»).
+  («Este número de teléfono ya se usó (Этот номер телефона уже использовался)»).
 - Для проверки результата — обычный Chrome на компьютере (не WebView).
 
 ## Порядок действий в Play Store
 
-1. Открыть Google Play → **Acceder**. Если открыт запрос аккаунта — войти
-   нельзя, нужен именно **Crear cuenta**.
-2. **Crear cuenta** → **Para uso personal**.
-3. Ввести имя и фамилию (в тесте: `Cloud` / `Phones`) → **Siguiente**.
-4. Дата рождения и пол (в тесте: 01.01.1990, **Prefiero no decirlo**).
-5. На экране **«Crea una dirección de correo electrónico»** — не выбирать
-   Gmail! Нажать синюю ссылку **«Usar un número de teléfono celular»**.
-6. Откроется **«Agrega tu número de teléfono»**. Проверить флаг страны:
-   должен быть `MX` (+52). Ввести 10 цифр номера без `+52` → **Siguiente**.
+1. Открыть Google Play → **Acceder (Войти)**. Если открыт запрос аккаунта — войти
+   нельзя, нужен именно **Crear cuenta (Создать аккаунт)**.
+2. **Crear cuenta (Создать аккаунт)** → **Para uso personal (Для личного пользования)**.
+3. Ввести имя и фамилию (в тесте: `Cloud` / `Phones`) → **Siguiente (Далее)**.
+4. Дата рождения и пол (в тесте: 01.01.1990, **Prefiero no decirlo (Предпочитаю не указывать)**).
+5. На экране **«Crea una dirección de correo electrónico (Создайте адрес электронной почты)»** — не выбирать
+   Gmail! Нажать синюю ссылку **«Usar un número de teléfono celular (Использовать номер мобильного телефона)»**.
+6. Откроется **«Agrega tu número de teléfono (Добавьте номер телефона)»**. Проверить флаг страны:
+   должен быть `MX` (+52). Ввести 10 цифр номера без `+52` → **Siguiente (Далее)**.
    - Если поле содержит старый номер: поставить курсор в конец
      (`KEYCODE_MOVE_END`) и удалить все цифры. Иначе остаток старого номера
-     склеится с новым и появится «No se reconoce este formato de…».
-   - «Este número de teléfono ya se usó» означает, что номер уже привязан к
+     склеится с новым и появится «No se reconoce este formato de… (Не удаётся распознать формат…)».
+   - «Este número de teléfono ya se usó (Этот номер телефона уже использовался)» означает, что номер уже привязан к
      Google. Нужен другой номер; повторов с тем же номером не делать.
-7. Google покажет **«Confirma el código que recibiste»** и пришлёт SMS.
+7. Google покажет **«Confirma el código que recibiste (Подтвердите код, который вы получили)»** и пришлёт SMS.
    Сразу попросить у пользователя код и ввести 6 цифр. Поле само может
    показывать префикс `G-`; в тесте были введены только цифры.
-8. **«Crea una contraseña segura»**: пароль из букв, цифр и символов.
+8. **«Crea una contraseña segura (Создайте надёжный пароль)»**: пароль из букв, цифр и символов.
    Записать его в `private/accounts.md`.
-9. **«Revisa la información de tu cuenta»**. Здесь Google показывает
-   сгенерированный Gmail-адрес. Записать его в реестр до нажатия «Siguiente».
-10. **«Privacidad y Condiciones»**: пролистать вниз и нажать **Acepto**.
+9. **«Revisa la información de tu cuenta (Проверьте данные аккаунта)»**. Здесь Google показывает
+   сгенерированный Gmail-адрес. Записать его в реестр до нажатия «Siguiente (Далее)».
+10. **«Privacidad y Condiciones (Конфиденциальность и условия)»**: пролистать вниз и нажать **Acepto (Принимаю)**.
 
 После этого в тестовом запуске Google показал **«Se produjo un error. Vuelve
-a intentarlo»**:
+a intentarlo (Произошла ошибка. Попробуйте ещё раз)»**:
 
 ```text
 Auth: [GoogleAccountDataServiceImpl] signIn() -> NETWORK_ERROR
@@ -90,15 +90,15 @@ Android ID телефона под аккаунтом, который будет
 
 ## Что уже проверено
 
-- Форма Play Store с выбором **Usar un número de teléfono celular** доходит
+- Форма Play Store с выбором **Usar un número de teléfono celular (Использовать номер мобильного телефона)** доходит
   до SMS, минуя QR.
 - SMS-код принимается; Google создаёт аккаунт с автоматически выбранным
   Gmail-адресом, даже если на входе был указан номер телефона.
 - После принятия условий возможен `NETWORK_ERROR` при автоматическом входе
   в аккаунт; аккаунт может уже существовать — проверять через веб-вход.
 - Вход с аккаунтом на телефоне через Play снова показывает
-  **«Verifica que eres tú»** с reCAPTCHA. На телефоне чекбокс reCAPTCHA
-  зависает; «PROBAR OTRO MÉTODO» отвечает «No puedes acceder».
+  **«Verifica que eres tú (Подтвердите, что это вы)»** с reCAPTCHA. На телефоне чекбокс reCAPTCHA
+  зависает; «PROBAR OTRO MÉTODO (Попробовать другой способ)» отвечает «No puedes acceder (Вы не можете войти)».
 - Обычный Chrome на компьютере решает reCAPTCHA и входит в аккаунт; из этого
   можно проверить, создан ли аккаунт.
 
@@ -162,41 +162,41 @@ Google WebView 146 удалось установить и перенести в 
 
 ЖЁСТКИЕ ПРАВИЛА
 1. Никогда не выбирай Gmail-адрес. На шаге «Crea una dirección de correo
-   electrónico» нажимай только «Usar un número de teléfono celular».
-2. Если после ввода пароля появился QR «Verifica algunos datos», это не тот
+   electrónico (Создайте адрес электронной почты)» нажимай только «Usar un número de teléfono celular (Использовать номер мобильного телефона)».
+2. Если после ввода пароля появился QR «Verifica algunos datos (Подтвердите некоторые данные)», это не тот
    путь. Не сканируй QR; вернись и выбери номер телефона.
 3. Не создавай и не вводи случайные/чужие номера. Когда экран «Agrega tu
-   número de teléfono» открыт, попроси у пользователя свежий номер onlinesim
+   número de teléfono (Добавьте номер телефона)» открыт, попроси у пользователя свежий номер onlinesim
    (он живёт ~10 минут) и сразу введи его. После отправки сразу попроси
    6-значный код из SMS. Вводи только цифры, если в поле уже есть префикс G-.
-4. Если Google написал «Este número de teléfono ya se usó» — остановись и
+4. Если Google написал «Este número de teléfono ya se usó (Этот номер телефона уже использовался)» — остановись и
    попроси новый номер. Не повторяй тот же.
 5. Пароль и SMS-код не печатай в ответ, лог или коммит. Пароль запиши только
    в private/accounts.md.
 6. Не нажимай «Back» без причины: поле может быть уже заполнено старым
    номером. Чтобы очистить, поставь курсор в конец и удали все цифры.
-7. После ‘Acepto’ может появиться «Se produjo un error. Vuelve a intentarlo»
+7. После ‘Acepto (Принимаю)’ может появиться «Se produjo un error. Vuelve a intentarlo (Произошла ошибка. Попробуйте ещё раз)»
    (в логах signIn -> NETWORK_ERROR). Не регистрируй номер заново. Сначала
    проверь аккаунт веб-входом в обычном Chrome. Если он существует —
    сообщи об этом, запиши в реестр и остановись.
-8. Если в Play при входе появляется «Verifica que eres tú» и чекбокс
+8. Если в Play при входе появляется «Verifica que eres tú (Подтвердите, что это вы)» и чекбокс
    reCAPTCHA зависает, зафиксируй это как блокер; не пытайся обходить
    Google, не используй чужие аккаунты.
 
 ШАГИ
 1. Проверь, что телефон на Android 13 с Google-сервисами, прокси его страны
    совпадает с номером, остальные данные не меняй.
-2. Play Store → Acceder → Crear cuenta → Para uso personal.
-3. Имя: Cloud; фамилия: Phones → Siguiente.
-4. Дата рождения 01.01.1990; пол Prefiero no decirlo → Siguiente.
-5. На «Crea una dirección de correo electrónico» нажми «Usar un número de
-   teléfono celular».
-6. Проверь флаг MX; попроси номер; введи 10 цифр; нажми Siguiente.
+2. Play Store → Acceder (Войти) → Crear cuenta (Создать аккаунт) → Para uso personal (Для личного пользования).
+3. Имя: Cloud; фамилия: Phones → Siguiente (Далее).
+4. Дата рождения 01.01.1990; пол Prefiero no decirlo (Предпочитаю не указывать) → Siguiente (Далее).
+5. На «Crea una dirección de correo electrónico (Создайте адрес электронной почты)» нажми «Usar un número de
+   teléfono celular (Использовать номер мобильного телефона)».
+6. Проверь флаг MX; попроси номер; введи 10 цифр; нажми Siguiente (Далее).
 7. Дождись экрана с 6-значным кодом; попроси код; введи; подтверди.
 8. Придумай/сгенерируй пароль из букв, цифр и символов. Запиши.
-9. На экране «Revisa la información de tu cuenta» перепиши предложенный
+9. На экране «Revisa la información de tu cuenta (Проверьте данные аккаунта)» перепиши предложенный
    Gmail-адрес в отчёт.
-10. Пролистай «Privacidad y Condiciones» до конца → Acepto.
+10. Пролистай «Privacidad y Condiciones (Конфиденциальность и условия)» до конца → Acepto (Принимаю).
 11. Если аккаунт создан и вход в Android не добавился: не продолжай
     создавать новые аккаунты. Сообщи блокер и данные для разбора.
 12. Добавь запись в private/accounts.md: дата, имя, Gmail, пароль, телефон,
