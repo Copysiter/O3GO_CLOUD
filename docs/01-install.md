@@ -56,7 +56,7 @@ ssh -i $k ubuntu@IP "sudo bash /home/ubuntu/cloudphones/setup.sh"
 ## 3. Вход в панель
 
 ```powershell
-ssh -i $k -L 8200:127.0.0.1:8200 -L 8000:127.0.0.1:8000 root@IP
+ssh -i $k -L 8200:127.0.0.1:8200 -L 8000:127.0.0.1:18000 root@IP
 ```
 На AWS вместо `root` пиши `ubuntu`. Не закрывай это окно и открой http://127.0.0.1:8200. Панель требует входа и при подключении через SSH. Логин первого администратора — `admin`. На сервере выполните `sudo cat /opt/cloudphones/accounts/INITIAL-ADMIN-PASSWORD.txt` либо `sudo cat /opt/o3go_cloud/.runtime/accounts/INITIAL-ADMIN-PASSWORD.txt` для установки с существующим Docker. Смените временный пароль при входе. [Управление доступом](auth.md).
 

@@ -1,7 +1,7 @@
 # Included in nginx's http context. Substitute the server's IP for __IP__.
 map $http_origin $player_origin {
     default "";
-    "https://__IP__:8200" "http://127.0.0.1:8000";
+    "https://__IP__:8200" "http://127.0.0.1:18000";
 }
 limit_req_zone $binary_remote_addr zone=panel_login:1m rate=1r/s;
 server {
@@ -40,11 +40,11 @@ server {
     location = /api/stream-access { return 403; }
     location ~ "^/(phone\.(html|js)|([0-9]+\.)?ws-scrcpy\.(umd\.js|css)|[a-f0-9]{20}\.png|api/(stream|settings(/device)?|auth/me|capabilities|devices/screen-state))$" {
         if ($http_host != "__IP__:8200") { return 421; }
-        proxy_set_header Host 127.0.0.1:8000;
+        proxy_set_header Host 127.0.0.1:18000;
         proxy_set_header Origin $player_origin;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection upgrade;
-        proxy_pass http://127.0.0.1:8000;
+        proxy_pass http://127.0.0.1:18000;
     }
     location / {
         if ($http_host != "__IP__:8200") { return 421; }

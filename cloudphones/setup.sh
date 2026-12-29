@@ -165,5 +165,5 @@ systemctl enable cloudphones
 systemctl restart cloudphones
 bash "$HERE/stream-setup.sh"
 
-echo "Done. On your PC run:  ssh -L 8200:127.0.0.1:8200 -L 8000:127.0.0.1:8000 root@SERVER_IP"
+echo "Done. On your PC run:  ssh -L 8200:127.0.0.1:8200 -L 8000:127.0.0.1:18000 root@SERVER_IP"
 echo "Then open:             http://127.0.0.1:8200  (button «Поток» uses the 8000 tunnel)"

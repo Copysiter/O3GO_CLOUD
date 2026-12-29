@@ -6,8 +6,16 @@
 const net = require("node:net");
 const http = require("node:http");
 const https = require("node:https");
-const port = Number(process.env.WS_SCRCPY_BIND_PORT || 8000);
-const hosts = new Set(["127.0.0.1:8000", "127.0.0.1:28000"]);
+// The vendor uses WEB_PORT as an exact override. Never follow a saved
+// auto-shift to another listener. Keep both browser-side SSH tunnel ports.
+const port = Number(process.env.WS_SCRCPY_WEB_PORT);
+if (!Number.isInteger(port) || port < 1024 || port > 65535)
+  throw Error("Invalid WS_SCRCPY_WEB_PORT");
+const hosts = new Set([
+  "127.0.0.1:" + port,
+  "127.0.0.1:8000",
+  "127.0.0.1:28000",
+]);
 const asset =
   /^\/(?:phone\.(?:html|js)|(?:\d+\.)?ws-scrcpy\.(?:umd\.js|css)|[a-f0-9]{20}\.png)$/;
 const defaults = new Set([

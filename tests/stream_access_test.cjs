@@ -8,7 +8,7 @@ const { setImmediate: tick } = require("node:timers/promises");
 const session = "cp_session=" + "A".repeat(43);
 const token = "ws_scrcpy_token=" + "bc".repeat(32);
 const cookies = "other=test; " + token + "; " + session;
-const host = "127.0.0.1:8000";
+const host = "127.0.0.1:18000";
 const probe = "/api/stream?action=probe&udid=127.0.0.1%3A5601";
 const stream =
   probe.replace("probe", "stream") +
@@ -29,10 +29,10 @@ global.setInterval = (fn, delay) => {
   return { unref() {} };
 };
 net.Server.prototype.listen = (port, bind) => {
-  assert.equal(port, 8000);
+  assert.equal(port, 18000);
   assert.equal(bind, "127.0.0.1");
 };
-process.env.WS_SCRCPY_BIND_PORT = "8000";
+process.env.WS_SCRCPY_WEB_PORT = "18000";
 require("../cloudphones/bind-loopback.cjs");
 const server = http.createServer((req, res) => {
   res.cookie = req.headers.cookie;
@@ -44,7 +44,8 @@ server.on("upgrade", (req, socket, head) => {
   assert.equal(head, "head");
   socket.url = req.url;
 });
-server.listen(8000);
+assert.throws(() => server.listen(18001), /Unexpected ws-scrcpy/);
+server.listen(18000);
 function request(url, method = "GET", cookie = cookies) {
   const res = {
     setHeader() {},
@@ -131,10 +132,11 @@ async function main() {
   await tick();
   assert.equal(result.status, 200);
   assert.equal(result.cookie, token);
-  const tunnel = "127.0.0.1:28000";
-  assert.ok(
-    (await connect(stream, { host: tunnel, origin: "http://" + tunnel })).url,
-  );
+  for (const tunnel of ["127.0.0.1:8000", "127.0.0.1:28000"]) {
+    assert.ok(
+      (await connect(stream, { host: tunnel, origin: "http://" + tunnel })).url,
+    );
+  }
   name = null;
   assert.equal((await connect(stream)).destroyed, true);
   name = "demo";
