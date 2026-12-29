@@ -106,6 +106,35 @@ class Service:
         self.guard = threading.RLock()
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="archive")
         self.jobs = {}
+        self._load_jobs()
+
+    def _load_jobs(self):
+        """Keep enough history to show an interrupted operation after a panel restart."""
+        try:
+            saved = json.loads((self.store.path / "jobs.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(saved, list):
+            return
+        for item in saved[:100]:
+            if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+                continue
+            job = {k: item.get(k) for k in ("name", "action", "stage", "started", "error", "id")}
+            job["busy"] = False
+            if item.get("busy"):
+                job["stage"] = "Ошибка"
+                job["error"] = ("Операция была прервана перезапуском панели. "
+                                "Проверьте Docker и каталоги data/state перед повтором")
+            self.jobs[job["name"]] = job
+
+    def _persist(self):
+        with self.guard:
+            rows = [dict(j) for j in self.jobs.values()][-100:]
+        try:
+            self.store.prepare()
+            write(self.store.path / "jobs.json", encoded(rows))
+        except (OSError, ArchiveError):
+            pass
 
     def busy(self, name):
         with self.guard:
@@ -187,11 +216,13 @@ class Service:
                 self.jobs[name] = dict(name=name, action=action, stage="В очереди", busy=True,
                                        started=time.time(), error="", id=args.get("id"))
                 self.pool.submit(self._work, actor, action, name, args)
+            self._persist()
         return {"ok": True, "queued": len(params)}
 
     def _stage(self, name, message):
         with self.guard:
             self.jobs[name]["stage"] = message
+        self._persist()
 
     def _work(self, actor, action, name, args):
         error = ""
@@ -208,7 +239,7 @@ class Service:
                     else:
                         item = self.store.get(args["id"])
                         if action == "restore":
-                            self._restore(item)
+                            self._restore(item, allow_proxy_change=args.get("allow_proxy_change") is True)
                         else:
                             self._stage(name, "Удаление копии")
                             self.store.delete(item)
@@ -224,6 +255,7 @@ class Service:
             finished = [j for j in self.jobs.values() if not j["busy"]]
             for j in sorted(finished, key=lambda j: -j["started"])[100:]:
                 self.jobs.pop(j["name"])
+        self._persist()
         self._audit(actor, (ACTIONS[action] if not error else f"ошибка архива ({action}) · {error}"), name)
 
     def _archive(self, name, storage, config, identity):

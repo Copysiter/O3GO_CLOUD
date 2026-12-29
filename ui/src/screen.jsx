@@ -702,6 +702,11 @@ export function Player({
                             : info || 'Автовыбор кодека'}
                       </p>
                     )}
+                    {phone.touch?.wanted && (
+                      <p className="helper" title="Касания идут через виртуальный аппаратный тачскрин">
+                        Ввод · vtouch
+                      </p>
+                    )}
                   </div>
                 </>
               )}

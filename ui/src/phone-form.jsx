@@ -211,6 +211,7 @@ function PhoneEditor({
   const bind = (key) => ({ name: key, value: data[key], onChange: (e) => change({ [key]: e.target.value }) })
   const { android, root, google, screen, idle, background, device_profile, log_mode, certs, touch } = data
   const availableProfiles = profiles.filter((p) => p.android === android)
+  const chosenProfile = profiles.find((p) => p.id === device_profile)
   const customIdle = !timers.some(([v]) => v === idle)
   const [custom, setCustom] = useState(customIdle)
   const numbered = count > 1
@@ -239,6 +240,10 @@ function PhoneEditor({
           (me.role !== 'admin' ? 'Root доступен администратору.' : 'Root недоступен для этого образа.'),
         device_profile &&
           'Android будет сообщать приложениям выбранную модель и отпечаток сборки. Это не влияет на ABI и TEE.',
+        device_profile &&
+          chosenProfile?.default_for?.length &&
+          !chosenProfile.default_for.includes(screen) &&
+          'Размер экрана не совпадает с выбранной моделью — это заметный признак для приложений.',
         certs &&
           'Сертификат будет доверен всем приложениям телефона, которые используют системное хранилище. Включайте только для своих тестов.',
         touch &&
@@ -465,7 +470,13 @@ function PhoneEditor({
         <Choice
           label="Модель для приложений"
           value={device_profile}
-          onChange={(device_profile) => change({ device_profile })}
+          onChange={(device_profile) => {
+            const profile = profiles.find((p) => p.id === device_profile)
+            change({
+              device_profile,
+              ...(profile?.default_for?.length ? { screen: profile.default_for[0] } : {}),
+            })
+          }}
           options={[
             ['', 'Без подмены · redroid'],
             ...availableProfiles.map((p) => [p.id, p.title + ' · Android ' + p.android]),

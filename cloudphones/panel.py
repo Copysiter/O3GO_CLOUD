@@ -73,7 +73,7 @@ ACTION_PERM = {"start": "control", "stop": "control", "restart": "control", "log
                "key": "control", "tap_text": "control", "text": "control", "url": "control",
                "accessibility": "settings", "heartbeat": "control", "clear": "apps",
                "connect": "control", "apps": "control", "open_app": "control",
-               "touch": "settings", "gesture": "control"}
+               "touch": "settings", "gesture": "control", "spoof": "settings"}
 
 # Only known action identifiers are recorded. Request fields may contain secrets.
 NOISY = {"tap", "swipe", "gesture", "key", "heartbeat", "connect"}
@@ -113,6 +113,7 @@ def launch(name, port, android, google, root, certs, image, view, *, background=
          "--label", f"cloudphone.certs={int(certs)}", "--label", f"cloudphone.screen={view}",
          "--network", "cloudphones", "--ip", proxies.phone_ip(port),
          "--cpus", str(min(2, os.cpu_count() or 1)), "--memory", "4g",
+         "--log-driver", "json-file", "--log-opt", "max-size=10m", "--log-opt", "max-file=3",
          # PCAPdroid's local VPN needs a TUN device inside the container.
          "--mount", "type=bind,src=/dev/net/tun,dst=/dev/tun",
          "-v", f"{device.DATA / name}:/data", "-p", f"127.0.0.1:{port}:5555", image,
@@ -390,12 +391,14 @@ def start_next():
                     spoof.ensure(name)
                 except (UserError, OSError) as exc:
                     notes[name] = f"/proc-подмена не применилась: {exc}"
+                    start_after["spoof " + name] = time.time() + 120
                 phone_now = find(name)
                 if vtouch.wanted(name):
                     try:
                         vtouch.ensure(name, phone_now["screen"]["width"], phone_now["screen"]["height"], phone_now["port"])
                     except (UserError, OSError) as exc:
                         notes[name] = f"Настоящие касания не включились: {exc}"
+                        start_after["touch " + name] = time.time() + 300
                 prepare_home(name)
                 device.ready.add(name)
                 give_conditions(name)
@@ -432,16 +435,33 @@ def maintain(name, snapshot=None):
                 spoof.ensure(name)
             except (UserError, OSError) as exc:
                 notes[name] = f"/proc-подмена не применилась: {exc}"
+                start_after["spoof " + name] = time.time() + 120
             if vtouch.wanted(name):
                 try:
                     vtouch.ensure(name, phone["screen"]["width"], phone["screen"]["height"], phone["port"])
                 except (UserError, OSError) as exc:
                     notes[name] = f"Настоящие касания не включились: {exc}"
+                    start_after["touch " + name] = time.time() + 300
         prepare_home(name)
         try:
             meta.prepare_once(name)   # turn the sound on, once
         except (UserError, OSError):
             pass
+        if (device_profiles.load(name) and time.time() >= start_after.get("spoof " + name, 0)
+                and spoof.status(name).get("state") != "применена"):
+            try:
+                spoof.ensure(name)
+                start_after.pop("spoof " + name, None)
+            except (UserError, OSError) as exc:
+                notes[name] = f"/proc-подмена не применилась: {exc}"
+                start_after["spoof " + name] = time.time() + 120
+        if vtouch.wanted(name) and time.time() >= start_after.get("touch " + name, 0):
+            try:
+                vtouch.ensure(name, phone["screen"]["width"], phone["screen"]["height"], phone["port"])
+                start_after.pop("touch " + name, None)
+            except (UserError, OSError) as exc:
+                notes[name] = f"Настоящие касания не включились: {exc}"
+                start_after["touch " + name] = time.time() + 300
         if phone["certs"] and time.time() >= start_after.get("certs " + name, 0):
             try:
                 if modules.add_certs(name):
@@ -731,6 +751,14 @@ def act(name, body):
                 raise UserError("vtouch не принял отпускание")
         else:
             raise UserError("Неизвестная фаза касания")
+    elif kind == "spoof":
+        if not device_profiles.load(name):
+            raise UserError("У телефона нет закреплённого профиля устройства")
+        try:
+            spoof.ensure(name)
+        except (UserError, OSError) as exc:
+            raise UserError(f"/proc-подмена не применилась: {exc}") from None
+        return spoof.status(name)
     elif kind == "key" and body.get("key") in KEYS:
         device.quick(name, "shell", "input", "keyevent", str(KEYS[body["key"]]))
     elif kind == "tap_text":

@@ -15,6 +15,7 @@ import {
   Package,
   Puzzle,
   RefreshCw,
+  ShieldCheck,
   SlidersHorizontal,
   SquareStack,
   Trash2,
@@ -209,6 +210,7 @@ export function Tools({ phone, me, refresh, notify, form }) {
     ],
     ['diagnostics', 'Диагностика', Activity, can('view'), 'Память, кадры, сбои и журнал Android'],
     ['log', 'Соединения', Network, can('settings'), 'Метаданные сетевых соединений приложений'],
+    ['masking', 'Модель и подмена', ShieldCheck, can('view'), 'Профиль устройства и файлы /proc'],
     ['touch', 'Касания', MousePointerClick, can('settings') || can('control'),
       'Виртуальный аппаратный тачскрин: касания не выглядят как впрыснутые'],
     [
@@ -249,6 +251,10 @@ export function Tools({ phone, me, refresh, notify, form }) {
   }
   useEffect(() => {
     if (!label) return
+    if (section === 'masking') {
+      setData({ device: phone.device, spoof: phone.spoof })
+      return
+    }
     if (section === 'touch') {
       setData(phone.touch || { wanted: false, state: 'выключено' })
       return
@@ -262,7 +268,7 @@ export function Tools({ phone, me, refresh, notify, form }) {
         if (!controller.signal.aborted) setError(notifyError(e))
       })
     return () => controller.abort()
-  }, [section, base, version, label, phone.touch])
+  }, [section, base, version, label, phone.touch, phone.device, phone.spoof])
   async function run(work, success) {
     if (busy) return
     setBusy(true)
@@ -572,6 +578,36 @@ export function Tools({ phone, me, refresh, notify, form }) {
                       </>
                     )}
                   </Rows>
+                </>
+              )}
+              {section === 'masking' && (
+                <>
+                  <h4>Модель для приложений</h4>
+                  {data.device ? (
+                    <div className="tool-item">
+                      <strong>{data.device.title}</strong>
+                      <span>{data.device.model} · {data.device.manufacturer}</span>
+                      <span className="break-all">{data.device.fingerprint}</span>
+                    </div>
+                  ) : (
+                    <p className="tool-hint">
+                      Профиль не закреплён: приложения видят стандартный redroid. Смена экрана модель не меняет.
+                    </p>
+                  )}
+                  <h4>/proc</h4>
+                  <p className="tool-hint">
+                    {data.spoof?.state || 'не применялась'}
+                    {data.spoof?.error ? ' · ' + data.spoof.error : ''}. Это файлы, которые читают приложения;
+                    sysinfo, uname, ABI и TEE остаются реальными и не скрываются.
+                  </p>
+                  {data.device && can('settings') && (
+                    <Button
+                      icon={RefreshCw}
+                      onClick={() => execute('spoof', {}, 'Проверка /proc выполнена')}
+                    >
+                      Применить /proc снова
+                    </Button>
+                  )}
                 </>
               )}
               {section === 'touch' && (

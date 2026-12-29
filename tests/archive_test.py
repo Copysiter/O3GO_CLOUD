@@ -276,6 +276,18 @@ class ArchiveTest(unittest.TestCase):
         self.assertRaises(ArchiveError, self.service.submit, dict(action="restore", id=item["id"]), "tester")
         self.assertFalse(self.launches)
 
+    def test_proxy_preflight_blocks_until_explicit_override(self):
+        self.routes[5601]["username"] = "demo_c_DE"
+        item, = self.job()
+        with patch.object(proxies, "check_direct", return_value=None):
+            self.job("restore", id=item["id"], fail=True)
+            self.assertFalse(self.launches)
+        with patch.object(proxies, "check_direct", return_value={"ip": "203.0.113.10", "country": "US"}):
+            self.job("restore", id=item["id"], fail=True)
+            self.assertFalse(self.launches)
+            self.job("restore", id=item["id"], allow_proxy_change=True)
+        self.assertTrue(self.launches)
+
 
 if __name__ == "__main__":
     unittest.main()
