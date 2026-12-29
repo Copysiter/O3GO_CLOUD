@@ -469,7 +469,9 @@ def maintain(name, snapshot=None):
                     return restart(name)
             except (UserError, OSError) as e:
                 notes[name] = f"Модуль сертификатов не поставился: {e}"
-                start_after["certs " + name] = time.time() + 600
+                # A freshly installed Magisk module is staged until its activation
+                # reboot; retry soon rather than wait ten minutes after an error.
+                start_after["certs " + name] = time.time() + 45
         if time.time() >= start_after.get("settings " + name, 0):
             try:
                 if meta.apply_settings(name):
