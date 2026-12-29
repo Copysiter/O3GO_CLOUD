@@ -345,6 +345,7 @@ class _HostCapture:
     def __init__(self, name, port):
         self.name, self.port = name, port
         self.proc = None
+        self.raw = None
         self.rows = {}
         self.port_apps = {}
         self.last_poll = 0
@@ -371,6 +372,13 @@ class _HostCapture:
                  f"10.77.0.{self.port - 5591}",
                  "and", "not", "port", "5555"],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+            raw_dir = device.STATE / self.name / "hostcap"
+            raw_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            self.raw = subprocess.Popen(
+                ["tcpdump", "-i", bridge, "-nn", "-s", "96", "-w", str(raw_dir / "host.pcap"),
+                 "-C", "50", "-W", "3", "src", "host", f"10.77.0.{self.port - 5591}",
+                 "and", "not", "port", "5555"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             host_status[self.name] = "пишется (хост)"
             for line in self.proc.stdout:
                 if self.stop.is_set():
@@ -393,6 +401,11 @@ class _HostCapture:
             if self.proc:
                 try:
                     self.proc.terminate()
+                except OSError:
+                    pass
+            if self.raw:
+                try:
+                    self.raw.terminate()
                 except OSError:
                     pass
             self.flush()
@@ -481,6 +494,8 @@ def stop(name):
 
 def capture_files(name):
     """Extra files for the ZIP: raw PCAP dumps in deep mode."""
+    if mode(name) == "host":
+        return [(p.name, p.read_bytes()) for p in sorted((device.STATE / name / "hostcap").glob("*.pcap"))]
     if mode(name) != "pcap":
         return []
     try:

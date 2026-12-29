@@ -562,7 +562,7 @@ export function Tools({ phone, me, refresh, notify, form }) {
                     {(phone.log_mode?.mode || 'off') === 'pcap' &&
                       ' PCAPdroid пишет до 100 МБ на телефон; в ZIP будут .pcap и connections.json.'}
                     {(phone.log_mode?.mode || 'off') === 'host' &&
-                      ' Пакеты снимаются на сервере. Приложение определяется по сокетам, короткие потоки могут быть без имени.'}
+                      ' Пакеты снимаются на сервере, в ZIP будет raw .pcap. Приложение определяется по сокетам, короткие потоки могут быть без имени.'}
                   </p>
                   {!!data.length && (
                     <a
@@ -571,7 +571,7 @@ export function Tools({ phone, me, refresh, notify, form }) {
                       download={name + '-connections.zip'}
                     >
                       <Download />
-                      {(phone.log_mode?.mode || 'off') === 'pcap' ? 'Скачать ZIP с PCAP' : 'Скачать ZIP'}
+                      {['pcap', 'host'].includes(phone.log_mode?.mode) ? 'Скачать ZIP с PCAP' : 'Скачать ZIP'}
                     </a>
                   )}
                   <Rows data={data} empty="Нет записей">
