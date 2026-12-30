@@ -26,3 +26,4 @@ order: 1
 | 30.12 | [`test-6`: Play Protect и APK](2026-12-30-test-6-play-protect.md) | **открыто**: нужно подтверждение или временное отключение verifier |
 | 30.12 | [S3-восстановление: гонка TUN-интерфейса](2026-12-30-s3-restore-proxy-race.md) | **решено**: ждём `IFF_UP`, затем создаём контейнер |
 | 30.12 | [Живой round-trip архива: local + S3](2026-12-30-archive-live.md) | **пройдено**: Android ID, fingerprint, SoC и маркер совпали |
+| 30.12 | [Глубокая подмена и виртуальный Wi-Fi](2026-12-30-kernel-wifi.md) | **PoC**: wlan0/ WIFI подтверждён; остались Ethernet и прокси |
