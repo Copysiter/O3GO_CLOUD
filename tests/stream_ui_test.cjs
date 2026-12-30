@@ -226,6 +226,22 @@ async function main() {
     assert.equal(url.searchParams.get("codec"), "h264");
     assert.equal(url.searchParams.get("maxFps"), "30");
     assert.equal(url.searchParams.get("audio"), "false");
+    const streamFrame = page.frames().find((frame) => frame.url().includes("phone.html"));
+    assert.ok(streamFrame, "stream iframe must be available");
+    await streamFrame.evaluate(() =>
+      parent.postMessage(
+        { type: "cp-touch", device: "127.0.0.1:5601", phase: "down", x: 0.5, y: 0.5 },
+        "http://127.0.0.1:8200",
+      ),
+    );
+    await page.locator(".touch-fx .touch-mark.press").waitFor();
+    await streamFrame.evaluate(() =>
+      parent.postMessage(
+        { type: "cp-touch", device: "127.0.0.1:5601", phase: "up", x: 0.5, y: 0.5, ms: 200 },
+        "http://127.0.0.1:8200",
+      ),
+    );
+    await page.locator(".touch-fx .touch-mark.tap").waitFor();
     assert.equal(await page.locator("#viewer").isVisible(), false);
     await page.waitForTimeout(500);
     assert.equal(
@@ -270,15 +286,30 @@ async function main() {
     await page.keyboard.press("Escape");
     await click("Ввод текста");
     await click("Вставить с компьютера");
-    assert.equal(await page.locator("#send-text").inputValue(), "Тест вставки");
+    assert.equal(await page.locator("#send-text").inputValue(), "Тест\nвставки");
     assert.equal(commands.at(-1).action, "connect");
     await click("Ввести");
     await page.locator("#send-text").waitFor({ state: "detached" });
-    assert.deepEqual(commands.at(-1), { action: "text", text: "Тест вставки" });
+    assert.deepEqual(commands.at(-1), { action: "text", text: "Тест\nвставки" });
     await click("Закрыть");
     await page.waitForSelector("#streamFrame", { state: "detached" });
     await snapshot();
     assert.ok(snapshots > 2, "Snapshot mode must work after video closes");
+    const screenBox = await page.locator("#screen").boundingBox();
+    await page.locator("#screen").click();
+    await page.locator(".touch-fx .touch-mark.tap").waitFor();
+    for (let i = 0; i < 100 && commands.at(-1)?.action !== "tap"; i++)
+      await page.waitForTimeout(20);
+    await page.mouse.move(screenBox.x + screenBox.width / 2, screenBox.y + screenBox.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(500);
+    await page.mouse.up();
+    await page.locator(".touch-fx .touch-mark.hold").waitFor();
+    for (let i = 0; i < 100 && commands.at(-1)?.action !== "swipe"; i++)
+      await page.waitForTimeout(20);
+    assert.equal(commands.at(-1).action, "swipe");
+    assert.equal(commands.at(-1).x1, commands.at(-1).x2);
+    assert.equal(commands.at(-1).y1, commands.at(-1).y2);
     await click("Закрыть");
     await page.waitForSelector(".preview img:visible");
     const toggleTiles = async () => {

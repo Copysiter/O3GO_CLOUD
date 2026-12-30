@@ -602,6 +602,13 @@ function PhoneEditor({
           />
         </div>
       )}
+      {creating && root && (
+        <p className="note" id="rootNote" role="note">
+          Для обычных тестовых телефонов Root не нужен: с ним приложения видят телефон рутованным, и
+          скрыть это на нашем redroid нельзя. Включайте, только если внутри Android действительно нужно
+          root-приложение.
+        </p>
+      )}
       <p className="helper">{compatibility}</p>
       <details className="details-group" open={!creating}>
         <summary>Язык, часовой пояс и метки</summary>

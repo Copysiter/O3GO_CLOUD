@@ -526,9 +526,10 @@ def read_proxy(body):
 
 
 def type_text(name, text):
-    if not text or len(text) > 5000 or not text.isprintable():
-        raise UserError("Текст должен быть одной строкой до 5000 символов")
-    if text.isascii():
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if not text or len(text) > 5000 or any(not c.isprintable() and c not in "\n\t" for c in text):
+        raise UserError("Текст до 5000 символов, можно с переносами строк")
+    if text.isascii() and "\n" not in text and "\t" not in text:
         return adb(name, "shell", "input", "text", shlex.quote(text.replace(" ", "%s")))
     with typing_lock:
         if KEYBOARD not in traffic.packages(name):

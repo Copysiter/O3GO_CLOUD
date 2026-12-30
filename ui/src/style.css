@@ -1534,6 +1534,80 @@
   touch-action: none;
   user-select: none;
 }
+.touch-fx {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.touch-mark,
+.touch-line {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+}
+.touch-mark {
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  animation: touch-tap 0.5s ease-out forwards;
+}
+.touch-mark.tap {
+  width: 16px;
+  height: 16px;
+  background: rgba(90, 170, 255, 0.45);
+  box-shadow: 0 0 0 2px rgba(90, 170, 255, 0.9);
+}
+.touch-mark.hold {
+  width: 22px;
+  height: 22px;
+  background: rgba(255, 176, 32, 0.5);
+  box-shadow: 0 0 0 3px rgba(255, 176, 32, 0.95);
+  animation: touch-tap 0.6s ease-out forwards;
+}
+.touch-mark.press {
+  width: 44px;
+  height: 44px;
+  border: 3px solid rgba(255, 176, 32, 0.9);
+  background: rgba(255, 176, 32, 0.14);
+  animation: touch-press 0.4s linear forwards;
+}
+.touch-line {
+  height: 3px;
+  transform-origin: 0 50%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba(90, 170, 255, 0.15), rgba(90, 170, 255, 0.85));
+  animation: touch-fade 0.5s ease-out forwards;
+}
+@keyframes touch-tap {
+  from {
+    opacity: 0.9;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.2);
+  }
+}
+@keyframes touch-press {
+  from {
+    opacity: 0.25;
+    transform: translate(-50%, -50%) scale(0.3);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+@keyframes touch-fade {
+  from {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 0;
+  }
+}
 .viewer-tools {
   display: flex;
   flex-direction: column;

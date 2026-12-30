@@ -9,6 +9,8 @@ from proxies import UserError
 ROOT = "/sdcard/"
 FOLDERS = ("Download", "Pictures", "DCIM", "Movies", "Documents", "Music")
 NAME = re.compile(r"[\w()+][\w .()+,&=@-]{0,119}")
+CAMERA = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".bmp",
+          ".mp4", ".3gp", ".mkv", ".mov", ".webm", ".avi", ".m4v")
 LIMIT = 1024 ** 3
 WAIT = 25
 
@@ -62,6 +64,8 @@ def put(name, file, uploaded):
     if not NAME.fullmatch(file):
         raise UserError("Имя файла: буквы, цифры, пробел и простые знаки, до 120 символов")
     wait_storage(name)
-    adb(name, "push", uploaded, f"{ROOT}Download/{file}", timeout=600)
+    folder = "DCIM/Camera" if file.lower().endswith(CAMERA) else "Download"
+    adb(name, "shell", f"mkdir -p {ROOT}{folder}")
+    adb(name, "push", uploaded, f"{ROOT}{folder}/{file}", timeout=600)
     # Lets the gallery and other apps see it at once.
     adb(name, "shell", "content call --uri content://media --method scan_volume --arg external_primary >/dev/null 2>&1 || true", timeout=120)

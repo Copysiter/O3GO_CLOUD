@@ -61,11 +61,11 @@ export default function Form({
     const input = textInput.current
     try {
       // Only read after a click. Keep the text in the dialog for review.
-      const value = (await navigator.clipboard.readText()).replace(/[\r\n\t]+/g, ' ')
+      const value = (await navigator.clipboard.readText()).replace(/\r\n?/g, '\n')
       if (!input.isConnected) return
       if (!value) return setError('В буфере обмена нет текста')
       if (value.length + input.value.length - (input.selectionEnd - input.selectionStart) > input.maxLength)
-        return setError('Одна строка может содержать до 5 000 символов')
+        return setError('Текст может содержать до 5 000 символов')
       input.setRangeText(value, input.selectionStart, input.selectionEnd, 'end')
       setError('')
     } catch {
@@ -211,26 +211,27 @@ export default function Form({
           )}
           {action === 'text' && (
             <Field id="send-text" label={'Текст для ' + display}>
-              <input
+              <textarea
                 required
                 name="text"
-                className="control"
+                className="control multiline"
                 id="send-text"
                 ref={textInput}
                 maxLength={5000}
+                rows={5}
                 placeholder="Введите текст"
               />
               <Button
                 icon={ClipboardPaste}
                 onClick={pasteFromComputer}
                 disabled={!!busy}
-                title="Вставить текст из буфера обмена в поле для проверки. Переносы строк станут пробелами."
+                title="Вставить текст из буфера обмена в поле для проверки. Переносы строк сохранятся."
               >
                 Вставить с компьютера
               </Button>
               <p className="helper">
-                Поставьте курсор в нужное поле Android. Для кириллицы и других символов используется временная
-                клавиатура ADB Keyboard.
+                Поставьте курсор в нужное поле Android. Можно ввести несколько строк и табуляцию. Для
+                переносов строк и не-ASCII используется временная клавиатура ADB Keyboard.
               </p>
             </Field>
           )}

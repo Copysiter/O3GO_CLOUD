@@ -12,6 +12,51 @@
   let handle,
     sleep,
     paused = false;
+  let lastTouch = null;
+  function reportTouch(phase, event, ms) {
+    if (parent === window) return;
+    parent.postMessage(
+      {
+        type: "cp-touch",
+        device,
+        phase,
+        x: event.clientX / innerWidth,
+        y: event.clientY / innerHeight,
+        ...(ms == null ? {} : { ms }),
+      },
+      panel,
+    );
+  }
+  // Inform the panel where a real (scrcpy) pointer gesture occurred. This is
+  // presentation-only: the SDK still receives the original pointer events.
+  addEventListener(
+    "pointerdown",
+    (event) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      lastTouch = { id: event.pointerId, t: performance.now() };
+      reportTouch("down", event);
+    },
+    true,
+  );
+  addEventListener(
+    "pointerup",
+    (event) => {
+      if (!lastTouch || event.pointerId !== lastTouch.id) return;
+      const ms = Math.max(0, Math.min(3000, performance.now() - lastTouch.t));
+      reportTouch("up", event, ms);
+      lastTouch = null;
+    },
+    true,
+  );
+  addEventListener(
+    "pointercancel",
+    (event) => {
+      if (!lastTouch || event.pointerId !== lastTouch.id) return;
+      reportTouch("cancel", event);
+      lastTouch = null;
+    },
+    true,
+  );
   function report(state, message, codec, resolution) {
     status.hidden = !message;
     status.textContent = message || "";

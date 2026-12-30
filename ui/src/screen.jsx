@@ -140,6 +140,73 @@ function useCapture(name, thumb, enabled = true, wake) {
   }, [name, thumb, enabled, wake])
   return { host, image, phase }
 }
+
+// Short-lived visual feedback for gestures. The markings are presentation-only
+// and never take pointer events; the actual input path stays unchanged.
+function useTouchFx() {
+  const sequence = useRef(0),
+    timers = useRef(new Set())
+  const [marks, setMarks] = useState([])
+  useEffect(
+    () => () => {
+      for (const timer of timers.current) clearTimeout(timer)
+      timers.current.clear()
+    },
+    []
+  )
+  function add(mark, lifetime = 600) {
+    const id = ++sequence.current
+    setMarks((current) => [...current, { ...mark, id }])
+    const timer = setTimeout(() => {
+      setMarks((current) => current.filter((item) => item.id !== id))
+      timers.current.delete(timer)
+    }, lifetime)
+    timers.current.add(timer)
+    return id
+  }
+  function remove(id) {
+    if (id) setMarks((current) => current.filter((item) => item.id !== id))
+  }
+  return { marks, add, remove }
+}
+function TouchFx({ marks }) {
+  return (
+    <div className="touch-fx" aria-hidden="true">
+      {marks.map((mark) =>
+        mark.kind === 'line' ? (
+          <i
+            key={mark.id}
+            className="touch-line"
+            style={{
+              left: mark.x,
+              top: mark.y,
+              width: mark.length,
+              transform: `rotate(${mark.angle}deg)`,
+            }}
+          />
+        ) : (
+          <i key={mark.id} className={'touch-mark ' + mark.kind} style={{ left: mark.x, top: mark.y }} />
+        )
+      )}
+    </div>
+  )
+}
+function touchRelease(fx, a, b, ms, distance) {
+  if (distance >= 12) {
+    fx.add({ kind: 'tap', x: a.vx, y: a.vy })
+    fx.add({ kind: 'tap', x: b.vx, y: b.vy })
+    const dx = b.vx - a.vx,
+      dy = b.vy - a.vy
+    fx.add({
+      kind: 'line',
+      x: a.vx,
+      y: a.vy,
+      length: Math.hypot(dx, dy),
+      angle: (Math.atan2(dy, dx) * 180) / Math.PI,
+    })
+  } else if (ms < 400) fx.add({ kind: 'tap', x: a.vx, y: a.vy })
+  else fx.add({ kind: 'hold', x: a.vx, y: a.vy })
+}
 export function Preview({ p, paused, onOpen }) {
   const { host, image, phase } = useCapture(p.name, true, !paused)
   const ready = !paused && phase === 'ready'
@@ -166,6 +233,7 @@ export function Preview({ p, paused, onOpen }) {
 }
 function Snapshot({ phone, send, wake }) {
   const { host, image, phase } = useCapture(phone.name, false, true, wake)
+  const fx = useTouchFx()
   const down = useRef(null)
   const wheel = useRef({ busy: false, next: 0 })
   function point(e) {
@@ -182,16 +250,34 @@ function Snapshot({ phone, send, wake }) {
   function press(e) {
     if (!send || !e.isPrimary || e.button !== 0 || phase !== 'ready') return
     e.currentTarget.setPointerCapture(e.pointerId)
-    down.current = { ...point(e), id: e.pointerId, t: performance.now() }
+    const box = e.currentTarget.getBoundingClientRect()
+    down.current = {
+      ...point(e),
+      id: e.pointerId,
+      t: performance.now(),
+      vx: e.clientX - box.left,
+      vy: e.clientY - box.top,
+    }
+    down.current.press = fx.add({ kind: 'press', x: down.current.vx, y: down.current.vy }, 30000)
   }
   function release(e) {
     const a = down.current
-    if (!send || !a || e.pointerId !== a.id || phase !== 'ready') return
+    if (!a || e.pointerId !== a.id) return
     down.current = null
+    fx.remove(a.press)
+    const box = e.currentTarget.getBoundingClientRect()
+    const vb = { vx: e.clientX - box.left, vy: e.clientY - box.top }
+    if (!send || phase !== 'ready') return
     const b = point(e),
       ms = Math.round(Math.max(50, Math.min(3000, performance.now() - a.t)))
-    if (Math.hypot(a.x - b.x, a.y - b.y) < 12 && ms < 400) send({ action: 'tap', x: a.x, y: a.y })
+    const distance = Math.hypot(a.x - b.x, a.y - b.y)
+    touchRelease(fx, a, vb, ms, distance)
+    if (distance < 12 && ms < 400) send({ action: 'tap', x: a.x, y: a.y })
     else send({ action: 'swipe', x1: a.x, x2: b.x, y1: a.y, y2: b.y, ms })
+  }
+  function cancel() {
+    if (down.current) fx.remove(down.current.press)
+    down.current = null
   }
   useEffect(() => {
     if (!send || phase !== 'ready') return
@@ -235,10 +321,11 @@ function Snapshot({ phone, send, wake }) {
         draggable="false"
         onPointerDown={press}
         onPointerUp={release}
-        onPointerCancel={() => (down.current = null)}
+        onPointerCancel={cancel}
         onContextMenu={(e) => e.preventDefault()}
         hidden={phase !== 'ready'}
       />
+      <TouchFx marks={fx.marks} />
       {phase !== 'ready' && (
         <div className="absolute inset-0 grid place-items-center text-sub">
           {phase === 'retry' ? 'Ожидание Android…' : 'Получение снимка…'}
@@ -255,8 +342,10 @@ function HardwareTouch({ phone, send }) {
   const queue = useRef([]),
     sending = useRef(false),
     active = useRef(false),
+    stroke = useRef(null),
     wheelBusy = useRef(false),
     lastWheel = useRef(0)
+  const fx = useTouchFx()
   const width = phone.screen?.width || phone.width || 720
   const height = phone.screen?.height || phone.height || 1520
   function point(e) {
@@ -295,7 +384,17 @@ function HardwareTouch({ phone, send }) {
     e.preventDefault()
     e.currentTarget.setPointerCapture(e.pointerId)
     active.current = true
-    push({ phase: 'down', ...point(e) })
+    const p = point(e),
+      box = e.currentTarget.getBoundingClientRect()
+    stroke.current = {
+      x: p.x,
+      y: p.y,
+      t: performance.now(),
+      vx: e.clientX - box.left,
+      vy: e.clientY - box.top,
+    }
+    stroke.current.press = fx.add({ kind: 'press', x: stroke.current.vx, y: stroke.current.vy }, 30000)
+    push({ phase: 'down', ...p })
   }
   function move(e) {
     if (!active.current) return
@@ -310,6 +409,26 @@ function HardwareTouch({ phone, send }) {
     } catch {
       // The browser may have already released it after a cancelled pointer.
     }
+    const a = stroke.current
+    if (a) {
+      const p = point(e),
+        box = e.currentTarget.getBoundingClientRect()
+      const ms = Math.round(Math.max(50, Math.min(3000, performance.now() - a.t)))
+      fx.remove(a.press)
+      touchRelease(
+        fx,
+        a,
+        { vx: e.clientX - box.left, vy: e.clientY - box.top },
+        ms,
+        Math.hypot(a.x - p.x, a.y - p.y)
+      )
+      stroke.current = null
+    }
+    up()
+  }
+  function cancel() {
+    if (stroke.current) fx.remove(stroke.current.press)
+    stroke.current = null
     up()
   }
   function wheel(e) {
@@ -334,25 +453,29 @@ function HardwareTouch({ phone, send }) {
     })
   }
   return (
-    <div
-      className="hardware-touch"
-      role="application"
-      aria-label="Касания через vtouch"
-      onPointerDown={down}
-      onPointerMove={move}
-      onPointerUp={end}
-      onPointerCancel={end}
-      onLostPointerCapture={up}
-      onWheel={wheel}
-      onContextMenu={(e) => e.preventDefault()}
-      style={{ position: 'absolute', inset: 0, zIndex: 2, touchAction: 'none', cursor: 'crosshair' }}
-    />
+    <>
+      <div
+        className="hardware-touch"
+        role="application"
+        aria-label="Касания через vtouch"
+        onPointerDown={down}
+        onPointerMove={move}
+        onPointerUp={end}
+        onPointerCancel={cancel}
+        onLostPointerCapture={cancel}
+        onWheel={wheel}
+        onContextMenu={(e) => e.preventDefault()}
+        style={{ position: 'absolute', inset: 0, zIndex: 2, touchAction: 'none', cursor: 'crosshair' }}
+      />
+      <TouchFx marks={fx.marks} />
+    </>
   )
 }
 
 function Video({ phone, mode, audio, onInfo, onFail, id, send }) {
   const ref = useRef(null)
   const [phase, setPhase] = useState('starting')
+  const fx = useTouchFx()
   const src = streamURL(phone, mode, audio)
   useEffect(() => {
     setPhase('starting')
@@ -360,6 +483,7 @@ function Video({ phone, mode, audio, onInfo, onFail, id, send }) {
     let alive = true,
       deadline
     const frame = ref.current
+    let touch = null
     const fail = () => {
       if (alive) {
         onFail(id)
@@ -367,9 +491,31 @@ function Video({ phone, mode, audio, onInfo, onFail, id, send }) {
       }
     }
     function receive(e) {
+      if (e.origin !== streamOrigin || e.source !== frame.contentWindow) return
+      if (e.data?.type === 'cp-touch' && e.data.device === '127.0.0.1:' + phone.port) {
+        const box = frame.getBoundingClientRect()
+        const point = { x: e.data.x, y: e.data.y, vx: e.data.x * box.width, vy: e.data.y * box.height }
+        if (e.data.phase === 'down') {
+          if (touch) fx.remove(touch.press)
+          touch = { ...point, t: performance.now() }
+          touch.press = fx.add({ kind: 'press', x: point.vx, y: point.vy }, 30000)
+        } else if (e.data.phase === 'up' && touch) {
+          const a = touch
+          touch = null
+          fx.remove(a.press)
+          const ms = Math.round(Math.max(50, Math.min(3000, e.data.ms ?? performance.now() - a.t)))
+          const distance = Math.hypot(
+            (point.x - a.x) * (phone.screen?.width || phone.width || 720),
+            (point.y - a.y) * (phone.screen?.height || phone.height || 1520)
+          )
+          touchRelease(fx, a, point, ms, distance)
+        } else if (e.data.phase === 'cancel' && touch) {
+          fx.remove(touch.press)
+          touch = null
+        }
+        return
+      }
       if (
-        e.origin !== streamOrigin ||
-        e.source !== frame.contentWindow ||
         e.data?.type !== 'cp-stream' ||
         e.data.device !== '127.0.0.1:' + phone.port
       )
@@ -415,6 +561,7 @@ function Video({ phone, mode, audio, onInfo, onFail, id, send }) {
       controller.abort()
       clearTimeout(deadline)
       clearTimeout(retry)
+      if (touch) fx.remove(touch.press)
       window.removeEventListener('message', receive)
       frame.src = 'about:blank'
     }
@@ -437,6 +584,7 @@ function Video({ phone, mode, audio, onInfo, onFail, id, send }) {
       {phone.touch?.wanted && (
         <HardwareTouch phone={phone} send={send} />
       )}
+      <TouchFx marks={fx.marks} />
     </div>
   )
 }

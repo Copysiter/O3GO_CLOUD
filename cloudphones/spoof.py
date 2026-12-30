@@ -27,7 +27,8 @@ class IdentityError(UserError):
 
 def _files(profile):
     proc = profile["proc"]
-    total = int(proc["mem_total_kb"])
+    chip = device_profiles.chip_source(profile)
+    total = int(chip["ram_kb"])
     mem = (f"MemTotal:        {total} kB\n"
            f"MemFree:         {max(65536, total // 7)} kB\n"
            f"MemAvailable:    {max(131072, total // 2)} kB\n"
@@ -39,22 +40,24 @@ def _files(profile):
            "Shmem:             123456 kB\n")
     version = f"Linux version {proc['kernel']}\n"
     cores = []
-    for i in range(int(proc["cpu_count"])):
+    for i in range(int(chip["cpu_count"])):
         cores.append(
             f"processor\t: {i}\n"
             "BogoMIPS\t: 38.40\n"
             "Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp\n"
-            "CPU implementer\t: 0x51\n"
+            f"CPU implementer\t: {chip['cpu_implementer']}\n"
             "CPU architecture: 8\n"
-            "CPU variant\t: 0x4\n"
-            "CPU part\t: 0x001\n"
-            "CPU revision\t: 1\n\n")
-    cpu = "".join(cores) + f"Hardware\t: {proc['soc']}\n\n"
+            f"CPU variant\t: {chip['cpu_variant']}\n"
+            f"CPU part\t: {chip['cpu_part']}\n"
+            "CPU revision\t: 0\n\n")
+    cpu = "".join(cores) + f"Hardware\t: {chip['soc']}\n\n"
     return mem, version, cpu
 
 
 def _write(name, profile):
     mem, version, cpu = _files(profile)
+    chip = device_profiles.chip_source(profile)
+    hardware_line = f"Hardware\t: {chip['soc']}"
     files = {"meminfo": mem, "version": version, "cpuinfo": cpu}
     script = f"mkdir -p {WORK}; "
     for key, value in files.items():
@@ -63,11 +66,11 @@ def _write(name, profile):
         script += (f"echo {encoded} | base64 -d > {WORK}/{key}; "
                    f"chmod 644 {WORK}/{key}; ")
     script += (
-        f"grep -q 'MemTotal:        {int(profile['proc']['mem_total_kb'])} kB' /proc/meminfo || "
+        f"grep -q 'MemTotal:        {int(chip['ram_kb'])} kB' /proc/meminfo || "
         f"toybox mount -o bind {WORK}/meminfo /proc/meminfo; "
         f"grep -q 'Linux version {profile['proc']['kernel'].split()[0]}' /proc/version || "
         f"toybox mount -o bind {WORK}/version /proc/version; "
-        f"grep -Fq -- {shlex.quote(profile['proc']['soc'])} /proc/cpuinfo || "
+        f"grep -Fq -- {shlex.quote(hardware_line)} /proc/cpuinfo || "
         f"toybox mount -o bind {WORK}/cpuinfo /proc/cpuinfo; "
         "echo '----CP-MEM----'; head -n 1 /proc/meminfo; "
         "echo '----CP-VER----'; head -n 1 /proc/version; "
@@ -90,6 +93,11 @@ def _install_resetprop(name):
     device.as_root(name, f"chmod 755 {RESETPROP}", timeout=30)
 
 
+def _remove_resetprop(name):
+    """Keep only the applied properties, not the helper binary, on the phone."""
+    device.as_root(name, f"rm -f {RESETPROP}", timeout=30)
+
+
 def _apply_chip_identity(name, profile):
     """Set per-SoC ro.* properties with Magisk's resetprop, then restart the framework.
 
@@ -100,6 +108,8 @@ def _apply_chip_identity(name, profile):
     """
     want = device_profiles.chip_props(profile)
     if all(_getprop(name, key) == value for key, value in want.items()):
+        # Also clean leftovers from builds that kept resetprop after applying.
+        _remove_resetprop(name)
         return False
     _install_resetprop(name)
     script = "; ".join(
@@ -110,6 +120,9 @@ def _apply_chip_identity(name, profile):
     bad = [key for key, value in want.items() if _getprop(name, key) != value]
     if bad:
         raise IdentityError("resetprop не применил: " + ", ".join(bad))
+    # The changed properties live in the property area, so the helper can go
+    # before the framework restart. This removes an unnecessary root artifact.
+    _remove_resetprop(name)
     device.as_root(name, "stop; sleep 1; start", timeout=60)
     time.sleep(4)
     deadline = time.time() + 90
@@ -148,15 +161,16 @@ def ensure(name, force=False):
     profile = device_profiles.load(name)
     if not profile:
         return False
+    chip = device_profiles.chip_source(profile)
     try:
         out = _write(name, profile).decode("utf-8", "replace")
     except (UserError, OSError) as exc:
         _save_status(name, state="ошибка", error=str(exc)[:300], at=int(time.time()))
         raise
     # Check the lines that were actually mounted from a fresh read.
-    mem_ok = f"MemTotal:        {int(profile['proc']['mem_total_kb'])} kB" in out
+    mem_ok = f"MemTotal:        {int(chip['ram_kb'])} kB" in out
     ver_ok = f"Linux version {profile['proc']['kernel'].split()[0]}" in out
-    cpu_ok = f"Hardware\t: {profile['proc']['soc']}" in out
+    cpu_ok = f"Hardware\t: {chip['soc']}" in out
     if not (mem_ok and ver_ok and cpu_ok):
         _save_status(name, state="ошибка", error="Файлы не подтвердились после монтирования", at=int(time.time()))
         raise UserError("Не удалось применить /proc-подмену")

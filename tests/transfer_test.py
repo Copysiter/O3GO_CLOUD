@@ -12,6 +12,7 @@ import device
 import device_profiles
 import library
 import spoof
+import transfer
 import traffic
 import vtouch
 from proxies import UserError
@@ -47,14 +48,25 @@ class TransferTests(unittest.TestCase):
     def test_proc_files_use_the_frozen_profile(self):
         prof = device_profiles.snapshot("pixel-7", "13")
         mem, version, cpu = spoof._files(prof)
-        self.assertIn("7741234", mem)
+        self.assertIn("7717519", mem)
         self.assertIn("Google Tensor G2", cpu)
+        self.assertIn("CPU implementer\t: 0x41", cpu)
+        self.assertIn("CPU part\t: 0xd44", cpu)
+        self.assertIn("CPU variant\t: 0x1", cpu)
+        self.assertEqual(cpu.count("processor\t:"), 8)
         self.assertIn("Linux version 5.15.123", version)
         prof2 = device_profiles.snapshot("samsung-a04s", "13")
         mem2, _v, cpu2 = spoof._files(prof2)
         self.assertNotEqual(mem, mem2)
         self.assertNotIn("SM8550-AC", cpu2)
-        self.assertIn("Samsung Exynos 850", cpu2)
+        self.assertIn("Samsung EXYNOS 850", cpu2)
+        self.assertIn("CPU implementer\t: 0x41", cpu2)
+        self.assertIn("CPU part\t: 0xd05", cpu2)
+        a54 = device_profiles.snapshot("galaxy-a54", "13")
+        self.assertEqual(device_profiles.chip_props(a54)["ro.hardware"], "s5e8835")
+        self.assertEqual(device_profiles.chip_props(a54)["ro.soc.model"], "s5e8835")
+        self.assertIn("CPU part\t: 0xd0b", spoof._files(a54)[2])
+        self.assertEqual(device_profiles.snapshot("galaxy-s23", "13")["cpu_part"], "0xd4b")
 
     def test_chip_identity_props_match_frozen_profile(self):
         prof = device_profiles.snapshot("galaxy-s23", "13")
@@ -69,9 +81,19 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(device_profiles.chip_props(device_profiles.snapshot("pixel-7", "13"))["ro.hardware"], "gs201")
         self.assertEqual(device_profiles.chip_props(device_profiles.snapshot("samsung-a04s", "13"))["ro.hardware"], "exynos850")
         old = dict(prof)
+        old.pop("chip_version")
         for key in ("hardware", "board_platform", "soc_manufacturer", "soc_model"):
             old.pop(key)
         self.assertEqual(device_profiles.chip_props(old)["ro.hardware"], "qcom")
+        self.assertEqual(device_profiles.snapshot("pixel-7", "13")["cpu_variant"], "0x1")
+
+    def test_resetprop_helper_is_removed_even_when_properties_already_match(self):
+        prof = device_profiles.snapshot("galaxy-s23", "13")
+        want = device_profiles.chip_props(prof)
+        with patch.object(spoof, "_getprop", side_effect=lambda name, key: want[key]), \
+                patch.object(spoof.device, "as_root") as as_root:
+            self.assertFalse(spoof._apply_chip_identity("one", prof))
+        self.assertIn("rm -f /data/local/tmp/resetprop", as_root.call_args.args[1])
 
     def test_log_mode_fallback_and_transition(self):
         (device.STATE / "one").mkdir(parents=True)
@@ -109,6 +131,15 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(args[1], "install")
         self.assertEqual(args[2:4], ("-i", "com.android.vending"))
         self.assertIn(str(apk), args)
+
+    def test_media_upload_goes_to_camera_and_other_files_to_download(self):
+        with patch.object(transfer, "wait_storage"), patch.object(transfer, "adb", return_value=b"") as adb:
+            transfer.put("one", "photo.JPG", "/tmp/photo.JPG")
+            args = adb.call_args_list[1].args
+            self.assertEqual(args[1:4], ("push", "/tmp/photo.JPG", "/sdcard/DCIM/Camera/photo.JPG"))
+            transfer.put("one", "notes.txt", "/tmp/notes.txt")
+            args = adb.call_args_list[4].args
+            self.assertEqual(args[1:4], ("push", "/tmp/notes.txt", "/sdcard/Download/notes.txt"))
 
     def test_vtouch_binary_is_present_and_pinned(self):
         with patch.object(platform, "machine", return_value="x86_64"):
