@@ -18,7 +18,8 @@ import device_profiles
 import meta
 import proxies
 import screens
-from archive_storage import DATA, NAME, ArchiveError, S3, Store, checksum, encoded, settings, shown, sync, write
+from archive_storage import (DATA, NAME, ArchiveError, S3, Store, checksum, encoded, s3_error,
+                            settings, shown, sync, write)
 
 ROOT = Path(__file__).resolve().parent / "archive"
 RESERVE = 128 * 1024**2
@@ -182,8 +183,8 @@ class Service:
                     S3(cfg).test()
                 except ArchiveError:
                     raise
-                except Exception:
-                    raise ArchiveError("Проверьте адрес S3, бакет, регион и ключи: запись, чтение и удаление не прошли") from None
+                except Exception as exc:
+                    raise ArchiveError(s3_error(exc)) from None
                 self._audit(actor, "проверил подключение к S3", "")
             else:
                 self.store.save(cfg)

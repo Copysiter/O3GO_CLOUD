@@ -356,6 +356,23 @@ class S3ClientTest(unittest.TestCase):
         self.assertEqual(state["client"][1]["region_name"], "ru-central1")
         self.assertIsNone(remote.encryption)
 
+    def test_missing_bucket_is_explained_and_cleanup_does_not_mask_it(self):
+        class MissingBucket(Exception):
+            response = {"Error": {"Code": "NoSuchBucket", "Message": "The specified bucket does not exist."}}
+
+        class Client:
+            def put_object(self, **kw):
+                raise MissingBucket()
+
+            def delete_object(self, **kw):
+                raise MissingBucket()
+
+        remote = archive_storage.S3.__new__(archive_storage.S3)
+        remote.client, remote.bucket, remote.prefix, remote.encryption = Client(), "missing", "p", None
+        with self.assertRaises(MissingBucket) as caught:
+            remote.test()
+        self.assertIn("Бакет S3 не найден", archive_storage.s3_error(caught.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

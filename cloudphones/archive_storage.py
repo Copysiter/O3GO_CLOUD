@@ -78,6 +78,26 @@ def shown(config):
     return result
 
 
+def s3_error(error):
+    """An actionable message for common S3 failures (without the raw request)."""
+    response = getattr(error, "response", None) or {}
+    code = (response.get("Error") or {}).get("Code", "")
+    if code in ("NoSuchBucket", "NotFound"):
+        return "Бакет S3 не найден. Создайте его в аккаунте или проверьте имя и регион."
+    if code == "AccessDenied":
+        return "У ключа S3 нет прав на запись, чтение и удаление в этом бакете и папке."
+    if code in ("InvalidAccessKeyId", "SignatureDoesNotMatch", "AuthorizationHeaderMalformed",
+                "InvalidToken", "ExpiredToken", "TokenRefreshRequired"):
+        return "S3 не принял access key ID или secret access key. Проверьте ключ сервисного аккаунта."
+    if code in ("PermanentRedirect", "InvalidRegion", "IllegalLocationConstraintException"):
+        return "Регион S3 не совпадает с регионом бакета."
+    if code == "RequestTimeTooSkewed":
+        return "Время на сервере расходится с временем S3. Проверьте синхронизацию часов."
+    if "EndpointConnection" in type(error).__name__ or isinstance(error, TimeoutError):
+        return "Не удалось подключиться к адресу S3. Проверьте endpoint и сеть сервера."
+    return "Проверьте адрес S3, бакет, регион и ключи: запись, чтение и удаление не прошли."
+
+
 def encoded(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
 
@@ -257,8 +277,13 @@ class S3:
         uid = ".check-" + secrets.token_hex(16)
         try:
             self._put_checked(uid, "test", secrets.token_bytes(32))
-        finally:
-            self.delete(uid, "test")
+        except Exception:
+            # Cleanup can fail for the same reason as the write. Do not mask the
+            # original error with its own NoSuchBucket/AccessDenied response.
+            with suppress(Exception):
+                self.delete(uid, "test")
+            raise
+        self.delete(uid, "test")
 
     def upload(self, item, path, manifest):
         uid = item["id"]
