@@ -158,13 +158,21 @@ def boot_props(profile):
 
 
 def chip_props(profile):
-    """Runtime system properties for the same SoC as the frozen device profile."""
+    """Runtime system properties for the same SoC as the frozen device profile.
+
+    Snapshots frozen before these fields existed still have the full model and
+    fingerprint but lack the chip names; fall back to the matching current table row
+    only for those newly introduced fields and leave the saved snapshot untouched.
+    """
+    source = profile
+    if "hardware" not in source:
+        source = PROFILES.get(profile.get("id"), profile)
     return {
-        "ro.hardware": profile["hardware"],
-        "ro.boot.hardware": profile["hardware"],
-        "ro.board.platform": profile["board_platform"],
-        "ro.soc.manufacturer": profile["soc_manufacturer"],
-        "ro.soc.model": profile["soc_model"],
+        "ro.hardware": source["hardware"],
+        "ro.boot.hardware": source["hardware"],
+        "ro.board.platform": source["board_platform"],
+        "ro.soc.manufacturer": source["soc_manufacturer"],
+        "ro.soc.model": source["soc_model"],
         "ro.debuggable": "0",
     }
 

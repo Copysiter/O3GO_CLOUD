@@ -68,6 +68,10 @@ class TransferTests(unittest.TestCase):
         })
         self.assertEqual(device_profiles.chip_props(device_profiles.snapshot("pixel-7", "13"))["ro.hardware"], "gs201")
         self.assertEqual(device_profiles.chip_props(device_profiles.snapshot("samsung-a04s", "13"))["ro.hardware"], "exynos850")
+        old = dict(prof)
+        for key in ("hardware", "board_platform", "soc_manufacturer", "soc_model"):
+            old.pop(key)
+        self.assertEqual(device_profiles.chip_props(old)["ro.hardware"], "qcom")
 
     def test_log_mode_fallback_and_transition(self):
         (device.STATE / "one").mkdir(parents=True)
