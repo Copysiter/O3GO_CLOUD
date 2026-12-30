@@ -87,8 +87,10 @@ Ethernet: у него балл сети 70 против 60 у Wi-Fi. `ip link se
 Балл Ethernet выше, чем у Wi-Fi, поэтому нужна конфигурация, а не гонка score.
 Известные варианты:
 
-- **убрать `eth0` из Ethernet-стека**: пустой `config_ethernet_iface_regex`
-  в `frameworks/base` и в модуле `com.android.tethering`. Так делает
+- **убрать `eth0` из Ethernet-стека**: задать заведомо несовпадающий
+  `config_ethernet_iface_regex` (например `^$`; пустую строку нельзя — в
+  Android 13 пустой regex совпадает с любым именем) в `frameworks/base` и
+  в модуле `com.android.tethering`. Так делает
   [fogelmanjg/redroid-wifi-patches](https://github.com/fogelmanjg/redroid-wifi-patches)
   для Android 15; в Android 13 это надо переносить в наш образ и проверять
   загрузку. Ethernet при этом можно оставить в netns как транспорт для ADB;
@@ -101,6 +103,14 @@ Ethernet: у него балл сети 70 против 60 у Wi-Fi. `ip link se
   [sissysvault/redro](https://github.com/sissysvault/redro) (`network_profile.py`),
   но через smali-правку jars и, как правило, для Android 14/15; порт на 13
   идёт отдельно. Это не даёт настоящий `wlan0`, зато закрывает API-проверки.
+
+В Android 13 оба ключа (`config_ethernet_iface_regex`,
+`config_ethernet_interfaces`) есть в `com.android.connectivity.resources`;
+оба входят в overlayable-группу `ServiceConnectivityResourcesConfig`.
+`EthernetTracker` принимает override transport `1` (Wi-Fi). Пример записи для
+второго варианта (из [SteamOS #3161](https://github.com/ValveSoftware/SteamOS/issues/3161)):
+`eth0;11,12,13,14,15,18,20,21,28;;1` — после такой записи стандартные
+capabilities Ethernet не добавляются автоматически, их надо перечислить.
 
 `ip link set eth0 down` — хороший способ для эксперимента (мы так и делали),
 но не для панели: пропадает ADB к 127.0.0.1:порт. После отключения eth0
