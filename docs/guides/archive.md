@@ -115,3 +115,10 @@ boto3](https://boto3.amazonaws.com/v1/documentation/api/latest/guide/credentials
 | Сохранить настройки | `{"action":"configure","storage":"s3","bucket":"my-phone-backups","region":"ru-central1","prefix":"cloudphones","endpoint":"https://storage.yandexcloud.net","access_key_id":"<id>","secret_access_key":"<секрет>"}` |
 
 Ответ с `queued` подтверждает постановку в очередь. Читайте `jobs` до завершения и проверяйте `error`. Для проверки запустите `python3 tests/archive_test.py -v`. Тесты работают во временной папке, используют настоящие tar и zstd и подменяют Docker и S3. На целевом сервере отдельно проверьте расходный телефон с тестовыми данными, права файлов и сохранность идентификатора Android после восстановления из обоих хранилищ.
+
+**Живая проверка 30.12.2026.** Расходный `arch-live-1` прошёл архив и
+восстановление сначала локально, потом через S3. После обоих восстановлений
+совпали Android ID, fingerprint, `ro.hardware`, `ro.soc.model`, `/proc/meminfo`
+и файл-маркер. Подробности —
+[эксперимент](../experiments/2026-12-30-archive-live.md). Тестовый телефон и
+его копии после проверки удалены.
