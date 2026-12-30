@@ -102,7 +102,10 @@ def ensure(name, width, height, port):
               at=int(time.time()))
         return False
     path = binary()
-    run(["docker", "cp", str(path), f"cp-{name}:/data/local/tmp/vtouch"], timeout=60)
+    # docker cp walks the destination filesystem and on proxied redroid hits the
+    # read-only /dev/tun.  A stdin copy avoids that and needs no container path.
+    run(["docker", "exec", "-i", f"cp-{name}", "/system/bin/sh", "-c",
+         "cat > /data/local/tmp/vtouch"], input=path.read_bytes(), timeout=60)
     script = (_SCRIPT.replace("__W__", str(int(width)))
                      .replace("__H__", str(int(height)))
                      .replace("__TAG__", str(int(port))))

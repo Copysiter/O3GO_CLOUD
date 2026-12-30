@@ -18,7 +18,8 @@ SCHEMA = 1
 ANDROID = "13"
 FIELDS = ("brand", "manufacturer", "model", "device", "product", "build_id", "incremental",
           "security_patch", "board", "bootloader", "soc", "cpu_count", "ram_kb", "kernel",
-          "build_host", "build_user")
+          "build_host", "build_user", "hardware", "board_platform", "soc_manufacturer",
+          "soc_model")
 PROFILES = {
     "samsung-a04s": {
         "title": "Samsung Galaxy A04s", "android": "13", "brand": "samsung",
@@ -26,6 +27,8 @@ PROFILES = {
         "build_id": "TP1A.220624.014", "incremental": "A047FXXU6CWF1",
         "security_patch": "2023-06-01", "board": "a04s", "bootloader": "A047FXXU6CWF1",
         "soc": "Samsung Exynos 850", "cpu_count": 8, "ram_kb": 3870000,
+        "hardware": "exynos850", "board_platform": "exynos850",
+        "soc_manufacturer": "Samsung", "soc_model": "Exynos 850",
         "kernel": "5.15.41-android13-8-00001-gb0b6e1d4c6c7 (kleaf@build-host) (Android (12833971, +pgo, +bolt, +lto, +mlgo, based on r510928) clang version 17.0.4, LLD 17.0.4) #1 SMP PREEMPT Thu Feb 1 00:00:00 UTC 2024",
         "build_host": "abfarm-build", "build_user": "android-build",
     },
@@ -35,6 +38,8 @@ PROFILES = {
         "build_id": "TP1A.220624.014", "incremental": "S911BXXU2AWF7",
         "security_patch": "2023-06-01", "board": "dm3q", "bootloader": "S911BXXU2AWF7",
         "soc": "Qualcomm SM8550-AC Snapdragon 8 Gen 2", "cpu_count": 8, "ram_kb": 7741234,
+        "hardware": "qcom", "board_platform": "kalama",
+        "soc_manufacturer": "QTI", "soc_model": "SM8550",
         "kernel": "5.15.94-android13-8-00002-g6b46e4c52f5d (kleaf@build-host) (Android (12833971, +pgo, +bolt, +lto, +mlgo, based on r510928) clang version 17.0.4, LLD 17.0.4) #1 SMP PREEMPT Thu Jun 1 00:00:00 UTC 2023",
         "build_host": "abfarm-build", "build_user": "android-build",
     },
@@ -44,6 +49,8 @@ PROFILES = {
         "build_id": "TP1A.220624.014", "incremental": "A546BXXU4AWG1",
         "security_patch": "2023-07-01", "board": "a54x", "bootloader": "A546BXXU4AWG1",
         "soc": "Samsung Exynos 1380", "cpu_count": 8, "ram_kb": 5720000,
+        "hardware": "exynos1380", "board_platform": "exynos1380",
+        "soc_manufacturer": "Samsung", "soc_model": "Exynos 1380",
         "kernel": "5.15.94-android13-8-00001-g160abf76d3c5 (kleaf@build-host) (Android (12833971, +pgo, +bolt, +lto, +mlgo, based on r510928) clang version 17.0.4, LLD 17.0.4) #1 SMP PREEMPT Sat Jul 1 00:00:00 UTC 2023",
         "build_host": "abfarm-build", "build_user": "android-build",
     },
@@ -53,6 +60,8 @@ PROFILES = {
         "build_id": "TQ3A.230901.001", "incremental": "10750268",
         "security_patch": "2023-09-05", "board": "panther", "bootloader": "10750268",
         "soc": "Google Tensor G2", "cpu_count": 8, "ram_kb": 7741234,
+        "hardware": "gs201", "board_platform": "gs201",
+        "soc_manufacturer": "Google", "soc_model": "GS201",
         "kernel": "5.15.123-android13-4-00007-g4e285f0c417c (build-user@build-host) (Android (12833971, +pgo, +bolt, +lto, +mlgo, based on r510928) clang version 17.0.4, LLD 17.0.4) #1 SMP PREEMPT Tue Sep 5 00:00:00 UTC 2023",
         "build_host": "abfarm-build", "build_user": "android-build",
     },
@@ -146,6 +155,18 @@ def snapshot(profile_id, android=None):
 
 def boot_props(profile):
     return list(profile.get("props", ())) if profile else []
+
+
+def chip_props(profile):
+    """Runtime system properties for the same SoC as the frozen device profile."""
+    return {
+        "ro.hardware": profile["hardware"],
+        "ro.boot.hardware": profile["hardware"],
+        "ro.board.platform": profile["board_platform"],
+        "ro.soc.manufacturer": profile["soc_manufacturer"],
+        "ro.soc.model": profile["soc_model"],
+        "ro.debuggable": "0",
+    }
 
 
 def _file(name):

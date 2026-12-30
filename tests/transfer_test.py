@@ -56,6 +56,19 @@ class TransferTests(unittest.TestCase):
         self.assertNotIn("SM8550-AC", cpu2)
         self.assertIn("Samsung Exynos 850", cpu2)
 
+    def test_chip_identity_props_match_frozen_profile(self):
+        prof = device_profiles.snapshot("galaxy-s23", "13")
+        self.assertEqual(device_profiles.chip_props(prof), {
+            "ro.hardware": "qcom",
+            "ro.boot.hardware": "qcom",
+            "ro.board.platform": "kalama",
+            "ro.soc.manufacturer": "QTI",
+            "ro.soc.model": "SM8550",
+            "ro.debuggable": "0",
+        })
+        self.assertEqual(device_profiles.chip_props(device_profiles.snapshot("pixel-7", "13"))["ro.hardware"], "gs201")
+        self.assertEqual(device_profiles.chip_props(device_profiles.snapshot("samsung-a04s", "13"))["ro.hardware"], "exynos850")
+
     def test_log_mode_fallback_and_transition(self):
         (device.STATE / "one").mkdir(parents=True)
         self.assertEqual(traffic.mode("one"), "off")

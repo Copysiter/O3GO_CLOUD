@@ -390,8 +390,8 @@ def start_next():
                 try:
                     spoof.ensure(name)
                 except (UserError, OSError) as exc:
-                    notes[name] = f"/proc-подмена не применилась: {exc}"
-                    start_after["spoof " + name] = time.time() + 120
+                    notes[name] = f"Маскировка не применилась: {exc}"
+                    start_after["spoof " + name] = time.time() + (1800 if isinstance(exc, spoof.IdentityError) else 120)
                 phone_now = find(name)
                 if vtouch.wanted(name):
                     try:
@@ -434,8 +434,8 @@ def maintain(name, snapshot=None):
             try:
                 spoof.ensure(name)
             except (UserError, OSError) as exc:
-                notes[name] = f"/proc-подмена не применилась: {exc}"
-                start_after["spoof " + name] = time.time() + 120
+                notes[name] = f"Маскировка не применилась: {exc}"
+                start_after["spoof " + name] = time.time() + (1800 if isinstance(exc, spoof.IdentityError) else 120)
             if vtouch.wanted(name):
                 try:
                     vtouch.ensure(name, phone["screen"]["width"], phone["screen"]["height"], phone["port"])
@@ -453,8 +453,8 @@ def maintain(name, snapshot=None):
                 spoof.ensure(name)
                 start_after.pop("spoof " + name, None)
             except (UserError, OSError) as exc:
-                notes[name] = f"/proc-подмена не применилась: {exc}"
-                start_after["spoof " + name] = time.time() + 120
+                notes[name] = f"Маскировка не применилась: {exc}"
+                start_after["spoof " + name] = time.time() + (1800 if isinstance(exc, spoof.IdentityError) else 120)
         if vtouch.wanted(name) and time.time() >= start_after.get("touch " + name, 0):
             try:
                 vtouch.ensure(name, phone["screen"]["width"], phone["screen"]["height"], phone["port"])
@@ -775,7 +775,7 @@ def act(name, body):
         try:
             spoof.ensure(name)
         except (UserError, OSError) as exc:
-            raise UserError(f"/proc-подмена не применилась: {exc}") from None
+            raise UserError(f"Маскировка не применилась: {exc}") from None
         return spoof.status(name)
     elif kind == "key" and body.get("key") in KEYS:
         device.quick(name, "shell", "input", "keyevent", str(KEYS[body["key"]]))
