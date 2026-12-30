@@ -28,3 +28,4 @@ order: 1
 | 30.12 | [Живой round-trip архива: local + S3](2026-12-30-archive-live.md) | **пройдено**: Android ID, fingerprint, SoC и маркер совпали |
 | 30.12 | [Глубокая подмена и виртуальный Wi-Fi](2026-12-30-kernel-wifi.md) | **PoC**: wlan0/ WIFI подтверждён; остались Ethernet и прокси |
 | 31.12 | [Три варианта Wi-Fi на трёх новых телефонах](2026-12-31-wifi-variants.md) | **работает**: RRO, настоящий wlan0 и framework-хуки |
+| 31.12 | [План улучшения Wi-Fi-решения Паши](2026-12-31-wifi-improvement-plan.md) | **в работе**: WPA, SIM, скрытие следов, RSSI/LAN, автономность |
