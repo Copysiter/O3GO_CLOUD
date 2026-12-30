@@ -202,6 +202,8 @@ function PhoneEditor({
       group: base?.group ?? group ?? '',
       locale: base?.locale || '',
       timezone: base?.timezone || '',
+      by_proxy: !!base?.by_proxy,
+      geo: !!base?.geo,
       tags: (base?.tags || []).join(', '),
       background: base?.background !== undefined ? base.background : creating ? 'auto' : null,
     }
@@ -209,7 +211,7 @@ function PhoneEditor({
   const [data, setData] = useState(() => values(phone || preset))
   const change = (part) => setData((d) => ({ ...d, ...part }))
   const bind = (key) => ({ name: key, value: data[key], onChange: (e) => change({ [key]: e.target.value }) })
-  const { android, root, google, screen, idle, background, device_profile, log_mode, certs, touch } = data
+  const { android, root, google, screen, idle, background, device_profile, log_mode, certs, touch, by_proxy, geo } = data
   const availableProfiles = profiles.filter((p) => p.android === android)
   const chosenProfile = profiles.find((p) => p.id === device_profile)
   const customIdle = !timers.some(([v]) => v === idle)
@@ -284,6 +286,8 @@ function PhoneEditor({
       group: data.group.trim(),
       locale: data.locale.trim(),
       timezone: data.timezone.trim(),
+      by_proxy,
+      geo,
       tags: [
         ...new Set(
           data.tags
@@ -628,6 +632,22 @@ function PhoneEditor({
               <option key={x} value={x} />
             ))}
           </datalist>
+          <Toggle
+            label="Часовой пояс и язык — авто по прокси"
+            name="by_proxy"
+            checked={by_proxy}
+            onChange={(by_proxy) => change({ by_proxy })}
+          />
+          <Toggle
+            label="Геопозиция (GPS) — по прокси"
+            name="geo"
+            checked={geo}
+            onChange={(geo) => change({ geo })}
+          />
+          <p className="helper">
+            Авторежим берёт часовой пояс, язык и координаты из страны выходного IP через туннель этого телефона.
+            GPS будет помечен системой как mock; это известный предел без Magisk-хука.
+          </p>
           <Button
             icon={Globe}
             disabled={!place}

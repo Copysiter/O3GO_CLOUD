@@ -28,6 +28,7 @@ import device
 import device_profiles
 import files
 import gapps
+import geoloc
 import home
 import host_health
 import images
@@ -474,13 +475,23 @@ def maintain(name, snapshot=None):
                 start_after["certs " + name] = time.time() + 45
         if time.time() >= start_after.get("settings " + name, 0):
             try:
-                if meta.apply_settings(name):
+                if meta.apply_settings(name, phone["port"]):
                     return restart(name)
                 if start_after.pop("settings " + name, None):
                     notes.pop(name, None)   # it failed before and worked now
             except (UserError, OSError, ValueError) as e:
                 notes[name] = f"Язык или часовой пояс не применились: {e}"
                 start_after["settings " + name] = time.time() + 600
+        if time.time() >= start_after.get("geo " + name, 0):
+            try:
+                if meta.read(name).get("geo"):
+                    geoloc.ensure(name, phone["port"])
+                else:
+                    geoloc.clear(name)
+                start_after["geo " + name] = time.time() + 120
+            except (UserError, OSError) as e:
+                notes[name] = f"Геопозиция по прокси не применилась: {e}"
+                start_after["geo " + name] = time.time() + 300
         if time.time() >= start_after.get("apps " + name, 0):
             try:
                 templates.install_waiting(name)
@@ -632,6 +643,8 @@ def save_settings(name, body):
     if "log_mode" in body:
         traffic.set_mode(name, str(body["log_mode"]))
         traffic.keep(name)
+    if "geo" in body or "by_proxy" in body:
+        start_after["geo " + name] = 0
     if "settings " + name in start_after:
         start_after["settings " + name] = 1
     if "background" in body and name in device.ready:

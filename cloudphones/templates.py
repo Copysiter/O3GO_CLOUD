@@ -14,7 +14,8 @@ from proxies import UserError
 
 FILE = Path(__file__).resolve().parent / "templates.json"
 guard = threading.RLock()
-SYSTEM, LATER = ("android", "google", "root", "certs"), ("group", "tags", "timezone", "locale", "idle")
+SYSTEM, LATER = ("android", "google", "root", "certs"), (
+    "group", "tags", "timezone", "locale", "idle", "by_proxy", "geo")
 
 
 def load():

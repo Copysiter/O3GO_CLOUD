@@ -15,8 +15,26 @@ PRIVATE = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,169.254.0.0/16"
 TRACE_URLS = ("https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace")
 COUNTRY = re.compile(r"_c_([A-Za-z]{2})(?=_|$)")        # the country inside an Infatica login
 CHECK_URLS = ("https://ipv4-internet.yandex.net/api/v0/ip", "https://api.ipify.org")
+GEO_URL = "https://ipwho.is/"
+GEO_LOCALE = {
+    "AE": "ar-AE", "AT": "de-AT", "AU": "en-AU", "BD": "bn-BD", "BE": "nl-BE",
+    "BG": "bg-BG", "BR": "pt-BR", "BY": "ru-BY", "CA": "en-CA", "CH": "de-CH",
+    "CI": "fr-CI", "CL": "es-CL", "CO": "es-CO", "CZ": "cs-CZ", "DE": "de-DE",
+    "DK": "da-DK", "DZ": "fr-DZ", "EC": "es-EC", "EE": "et-EE", "EG": "ar-EG",
+    "ES": "es-ES", "FI": "fi-FI", "FR": "fr-FR", "GB": "en-GB", "GH": "en-GH",
+    "GR": "el-GR", "HK": "zh-HK", "HU": "hu-HU", "ID": "id-ID", "IE": "en-IE",
+    "IL": "he-IL", "IN": "en-IN", "IT": "it-IT", "JP": "ja-JP", "KE": "en-KE",
+    "KR": "ko-KR", "KZ": "ru-KZ", "MA": "fr-MA", "MX": "es-MX", "MY": "ms-MY",
+    "NG": "en-NG", "NL": "nl-NL", "NO": "nb-NO", "NZ": "en-NZ", "PE": "es-PE",
+    "PH": "en-PH", "PK": "en-PK", "PL": "pl-PL", "PT": "pt-PT", "RO": "ro-RO",
+    "RU": "ru-RU", "SA": "ar-SA", "SE": "sv-SE", "SG": "en-SG", "TH": "th-TH",
+    "TN": "fr-TN", "TR": "tr-TR", "TW": "zh-TW", "UA": "uk-UA", "US": "en-US",
+    "VN": "vi-VN", "ZA": "en-ZA",
+}
 
 seen_lock = threading.Lock()
+geo_lock = threading.Lock()
+geo_cache = {}
 
 
 class UserError(Exception):
@@ -132,6 +150,43 @@ def remember(port, seen):
         path.write_text(json.dumps(seen)) if seen else path.unlink(missing_ok=True)
 
 
+def forget_geo(port):
+    with geo_lock:
+        geo_cache.pop(int(port), None)
+
+
+def geo(port):
+    """Timezone/country/locale/coordinates as seen through this phone's proxy tunnel."""
+    port = int(port)
+    now = time.time()
+    with geo_lock:
+        hit = geo_cache.get(port)
+        if hit and hit[0] > now:
+            return hit[1]
+    try:
+        out = run(["curl", "-4", "-sS", "--fail", "--max-time", "15",
+                   "--interface", f"if!cpt{port}", GEO_URL], timeout=18)
+        obj = json.loads(out)
+        if not isinstance(obj, dict) or obj.get("success") is not True:
+            raise ValueError("no geolocation")
+        country = str(obj.get("country_code") or "").upper()
+        timezone = str((obj.get("timezone") or {}).get("id") or "")
+        lat, lon = float(obj["latitude"]), float(obj["longitude"])
+        if not re.fullmatch(r"[A-Z]{2}", country) or not timezone:
+            raise ValueError("incomplete geolocation")
+        from zoneinfo import ZoneInfo
+        ZoneInfo(timezone)
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise ValueError("coordinates out of range")
+        data = {"timezone": timezone, "country": country, "locale": GEO_LOCALE.get(country, ""),
+                "lat": lat, "lon": lon}
+    except (UserError, ValueError, TypeError, KeyError, OSError):
+        data = None
+    with geo_lock:
+        geo_cache[port] = (now + (3600 if data else 120), data)
+    return data
+
+
 def last_check(port):
     try:
         with seen_lock:
@@ -174,6 +229,7 @@ def apply(port, proxy):
     guard(port)
     DIR.mkdir(mode=0o700, exist_ok=True)
     remember(port, None)
+    forget_geo(port)
     path = DIR / f"{port}.json"
     temp = path.with_suffix(".tmp")
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -188,6 +244,7 @@ def apply(port, proxy):
 def clear(port):
     path = DIR / f"{port}.json"
     remember(port, None)
+    forget_geo(port)
     if not path.exists():
         return
     run(["systemctl", "disable", "--now", f"cloudphone-proxy@{port}"])

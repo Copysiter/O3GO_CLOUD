@@ -5,9 +5,11 @@ import threading
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import device
+import proxies
 from proxies import UserError
 
-EMPTY = {"group": "", "tags": [], "note": "", "timezone": "", "locale": "", "idle": 0}
+EMPTY = {"group": "", "tags": [], "note": "", "timezone": "", "locale": "", "idle": 0,
+         "by_proxy": False, "geo": False}
 ZONE = re.compile(r"[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}")
 LOCALE = re.compile(r"[a-z]{2,3}-[A-Z]{2}")
 group_lock = threading.Lock()
@@ -95,6 +97,11 @@ def validated(new):
         if type(new["idle"]) is not int or not (new["idle"] == 0 or 5 <= new["idle"] <= 1440):
             raise UserError("Автовыключение: от 5 до 1440 минут или 0")
         data["idle"] = new["idle"]
+    for key in ("by_proxy", "geo"):
+        if key in new:
+            if type(new[key]) is not bool:
+                raise UserError("Неверное значение переключателя")
+            data[key] = new[key]
     return data
 
 
@@ -119,7 +126,7 @@ def prepare_once(name):
     mark.write_text("1")
 
 
-def apply_settings(name):
+def apply_settings(name, port=None):
     """Ordinary Android settings. Returns True when the phone has to restart for the new language."""
     data, mark = read(name), device.folder(name) / "settings"
     done = json.loads(mark.read_text()) if mark.exists() else {}
@@ -132,7 +139,22 @@ def apply_settings(name):
     if validation_fix:
         device.as_root(name, "settings put global captive_portal_mode 0")
         done["captive_portal"] = 1
-    want = {k: data[k] for k in ("timezone", "locale")}
+    if data.get("by_proxy"):
+        if port is None:
+            want = None
+        else:
+            place = proxies.geo(port)
+            want = ({"timezone": place["timezone"], "locale": place["locale"]}
+                    if place else None)
+    else:
+        want = {k: data[k] for k in ("timezone", "locale")}
+    if want is None:
+        # Auto-region is on but the proxy location is not known yet. Do not erase
+        # the working manual values; just retry after the geo negative-cache.
+        if validation_fix:
+            mark.write_text(json.dumps(done))
+            return True
+        return False
     settled = all(not v or done.get(k) == v for k, v in want.items())
     if settled and not validation_fix:
         return False
