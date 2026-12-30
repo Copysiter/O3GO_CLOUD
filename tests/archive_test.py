@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import types
 import unittest
 from contextlib import ExitStack
 from pathlib import Path
@@ -26,8 +27,8 @@ class Bucket:
         self.damage = False
         self.fail_delete = False
 
-    def put_object(self, Bucket, Key, Body, ServerSideEncryption):
-        assert ServerSideEncryption == "AES256"
+    def put_object(self, Bucket, Key, Body, ServerSideEncryption=None):
+        assert ServerSideEncryption in (None, "AES256")
         self.items[Bucket, Key] = Body
 
     def upload_file(self, file, bucket, key, ExtraArgs):
@@ -66,6 +67,7 @@ class ArchiveTest(unittest.TestCase):
 
         def init_remote(remote, cfg):
             remote.client, remote.bucket, remote.prefix = self.bucket, cfg["bucket"], cfg["prefix"]
+            remote.encryption = None if cfg.get("endpoint") else "AES256"
 
         stack.enter_context(patch.object(archive_storage.S3, "__init__", init_remote))
         if b"bsdtar" in subprocess.check_output(["tar", "--version"]):
@@ -138,8 +140,11 @@ class ArchiveTest(unittest.TestCase):
         self.assertNotIn("top-secret", json.dumps(self.service.list()))
         return self.service.list()["archives"]
 
-    def config(self, bucket="private-bucket"):
-        return dict(storage="s3", region="us-east-1", bucket=bucket, prefix="offsite/phones")
+    def config(self, bucket="private-bucket", **extra):
+        cfg = dict(storage="s3", region="us-east-1", bucket=bucket, prefix="offsite/phones",
+                   endpoint="", access_key_id="", secret_access_key="")
+        cfg.update(extra)
+        return cfg
 
     def test_local_roundtrip_preserves_identity_permissions_and_proxy(self):
         previous = self.live["one"]["id"]
@@ -237,7 +242,8 @@ class ArchiveTest(unittest.TestCase):
             self.assertRaises(ArchiveError, self.service.submit, cmd, "tester")
             self.service.submit(cmd, "admin", admin=True)
         self.assertNotIn("settings", self.service.list())
-        self.assertEqual(self.service.list(admin=True)["settings"], self.config())
+        self.assertEqual(self.service.list(admin=True)["settings"],
+                         self.config() | {"secret_saved": False})
         self.assertFalse(self.bucket.items)
         for cmd in (dict(action="archive", name="../one"), dict(action="delete", id="../"),
                     dict(action="archive", names=["one", "one"]), dict(action="archive", names=["one", "missing"]),
@@ -255,6 +261,35 @@ class ArchiveTest(unittest.TestCase):
         self.service.pool.submit(lambda: None).result(timeout=10)
         self.assertEqual(len(self.service.list()["archives"]), 2)
         self.assertFalse(self.bucket.items)
+
+    def test_s3_endpoint_and_keys_are_saved_but_secret_is_write_only(self):
+        cfg = self.config(endpoint="https://storage.yandexcloud.net/", region="ru-central1",
+                          access_key_id="YCAexample123", secret_access_key="very-secret-value")
+        self.service.submit(dict(action="test", **cfg), "admin", admin=True)
+        self.service.submit(dict(action="configure", **cfg), "admin", admin=True)
+        stored = json.loads((self.folder / "settings.json").read_bytes())
+        self.assertEqual(stored["endpoint"], "https://storage.yandexcloud.net")
+        self.assertEqual(stored["access_key_id"], "YCAexample123")
+        self.assertEqual(stored["secret_access_key"], "very-secret-value")
+        self.assertEqual((self.folder / "settings.json").stat().st_mode & 0o777, 0o600)
+        visible = self.service.list(admin=True)["settings"]
+        self.assertEqual(visible["secret_access_key"], "")
+        self.assertTrue(visible["secret_saved"])
+        self.assertEqual(visible["access_key_id"], "YCAexample123")
+        self.assertNotIn("very-secret-value", json.dumps(self.service.list()))
+        masked = {k: v for k, v in visible.items() if k != "secret_saved"}
+        masked["bucket"] = "another-bucket"
+        self.service.submit(dict(action="configure", **masked), "admin", True)
+        self.assertEqual(json.loads((self.folder / "settings.json").read_bytes())["secret_access_key"],
+                         "very-secret-value")
+
+    def test_s3_endpoint_and_credentials_are_validated(self):
+        for extra in ({"endpoint": "http://storage.yandexcloud.net"},
+                      {"access_key_id": "YCAexample123"},
+                      {"secret_access_key": "very-secret-value"},
+                      {"endpoint": "https://storage.yandexcloud.net?x=1"}):
+            with self.assertRaises(ArchiveError):
+                archive_storage.settings(self.config(**extra))
 
     def test_space_gate_and_no_free_port(self):
         disk = shutil.disk_usage(self.base)._replace(free=0)
@@ -287,6 +322,39 @@ class ArchiveTest(unittest.TestCase):
             self.assertFalse(self.launches)
             self.job("restore", id=item["id"], allow_proxy_change=True)
         self.assertTrue(self.launches)
+
+
+class S3ClientTest(unittest.TestCase):
+    def test_saved_endpoint_and_keys_reach_boto3(self):
+        state = {}
+
+        class FakeSession:
+            def __init__(self, **kw):
+                state["session"] = kw
+
+            def client(self, service, **kw):
+                state["client"] = service, kw
+                return object()
+
+        class Config:
+            def __init__(self, **kw):
+                self.kw = kw
+
+        boto3 = types.ModuleType("boto3")
+        boto3.session = types.SimpleNamespace(Session=FakeSession)
+        botocore = types.ModuleType("botocore")
+        config = types.ModuleType("botocore.config")
+        config.Config = Config
+        botocore.config = config
+        with patch.dict(sys.modules, {"boto3": boto3, "botocore": botocore, "botocore.config": config}):
+            remote = archive_storage.S3({**archive_storage.DEFAULT, "bucket": "b", "region": "ru-central1",
+                                         "endpoint": "https://storage.yandexcloud.net/", "access_key_id": "ID",
+                                         "secret_access_key": "SECRET"})
+        self.assertEqual(state["session"], {"aws_access_key_id": "ID", "aws_secret_access_key": "SECRET"})
+        self.assertEqual(state["client"][0], "s3")
+        self.assertEqual(state["client"][1]["endpoint_url"], "https://storage.yandexcloud.net")
+        self.assertEqual(state["client"][1]["region_name"], "ru-central1")
+        self.assertIsNone(remote.encryption)
 
 
 if __name__ == "__main__":

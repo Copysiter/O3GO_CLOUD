@@ -18,7 +18,7 @@ import device_profiles
 import meta
 import proxies
 import screens
-from archive_storage import DATA, NAME, ArchiveError, S3, Store, checksum, encoded, settings, sync, write
+from archive_storage import DATA, NAME, ArchiveError, S3, Store, checksum, encoded, settings, shown, sync, write
 
 ROOT = Path(__file__).resolve().parent / "archive"
 RESERVE = 128 * 1024**2
@@ -157,7 +157,7 @@ class Service:
                               "restored": (folder / "restored").exists()})
         return {"archives": sorted(items, key=lambda a: -a["created"]), "jobs": jobs,
                 "storage": cfg["storage"], "s3": bool(cfg["bucket"]),
-                **({"settings": cfg} if admin else {})}
+                **({"settings": shown(cfg)} if admin else {})}
 
     def _audit(self, actor, action, name):
         # A logging failure must never undo a committed snapshot or launch.
@@ -171,14 +171,19 @@ class Service:
         if action in ("configure", "test"):
             if not admin:
                 raise ArchiveError("Только администратор может настроить архив")
-            cfg = settings(body)
+            previous = self.store.config()
+            # A masked secret from the settings dialog means "keep the saved one".
+            incoming = dict(body)
+            if incoming.get("access_key_id") and not incoming.get("secret_access_key"):
+                incoming["secret_access_key"] = previous["secret_access_key"]
+            cfg = settings(incoming)
             if action == "test":
                 try:
                     S3(cfg).test()
                 except ArchiveError:
                     raise
                 except Exception:
-                    raise ArchiveError("Проверьте бакет, регион и права сервера на запись, чтение и удаление") from None
+                    raise ArchiveError("Проверьте адрес S3, бакет, регион и ключи: запись, чтение и удаление не прошли") from None
                 self._audit(actor, "проверил подключение к S3", "")
             else:
                 self.store.save(cfg)
@@ -293,7 +298,7 @@ class Service:
                             **{k: phone[k] for k in ("android", "google", "root", "certs", "port")})
                 item["title"] = meta.read(name).get("title", name)
                 if storage == "s3":
-                    item["target"] = {k: config[k] for k in ("bucket", "prefix", "region")}
+                    item["target"] = {k: config[k] for k in ("bucket", "prefix", "region", "endpoint")}
                 self._stage(name, "Запись и чтение из S3" if storage == "s3" else "Сохранение на сервере")
                 self.store.publish(staging, item)
             self._stage(name, "Освобождение порта")

@@ -15,7 +15,8 @@ from proxies import UserError
 
 DATA = "data.tar.zst"
 MANIFEST = "manifest.json"
-DEFAULT = {"storage": "local", "bucket": "", "region": "", "prefix": "cloudphones"}
+DEFAULT = {"storage": "local", "bucket": "", "region": "", "prefix": "cloudphones",
+           "endpoint": "", "access_key_id": "", "secret_access_key": ""}
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,23}")
 ID = re.compile(r"[0-9a-f]{32}")
 BLOCK = 1024 * 1024
@@ -25,11 +26,29 @@ class ArchiveError(UserError):
     """Only these messages are safe to return to a client."""
 
 
+def endpoint_url(value):
+    """Return a valid HTTPS endpoint, or an empty string for AWS defaults."""
+    value = value.strip().rstrip("/") if isinstance(value, str) else value
+    if not value:
+        return ""
+    try:
+        url = urlsplit(value)
+        url.port
+    except ValueError:
+        raise ArchiveError("Проверьте HTTPS-адрес S3") from None
+    if (url.scheme != "https" or not url.hostname or url.username is not None
+            or url.password is not None or url.query or url.fragment
+            or any(c.isspace() for c in value)):
+        raise ArchiveError("Проверьте HTTPS-адрес S3")
+    return value
+
+
 def settings(body):
     fields = {k: body.get(k, v) for k, v in DEFAULT.items()}
     if not all(isinstance(v, str) for v in fields.values()) or fields["storage"] not in ("local", "s3"):
         raise ArchiveError("Проверьте настройки хранилища")
     fields = {k: v.strip() for k, v in fields.items()}
+    fields["endpoint"] = endpoint_url(fields["endpoint"])
     fields["prefix"] = fields["prefix"].strip("/")
     bucket = fields["bucket"]
     if bucket or fields["storage"] == "s3":
@@ -40,7 +59,23 @@ def settings(body):
         raise ArchiveError("Проверьте регион S3")
     if not re.fullmatch(r"[a-zA-Z0-9_/-]{0,160}", fields["prefix"]) or "//" in fields["prefix"]:
         raise ArchiveError("Для папки S3 подходят латиница, цифры, дефис, подчёркивание и /")
+    if fields["access_key_id"] or fields["secret_access_key"]:
+        if not fields["access_key_id"] or not fields["secret_access_key"]:
+            raise ArchiveError("Укажите access key id и secret access key вместе или оставьте оба пустыми")
+        if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_+/=.-]{5,254}", fields["access_key_id"])
+                or not 8 <= len(fields["secret_access_key"]) <= 256
+                or not fields["secret_access_key"].isprintable()
+                or any(c.isspace() for c in fields["secret_access_key"])):
+            raise ArchiveError("Проверьте access key id и secret access key")
     return fields
+
+
+def shown(config):
+    """Settings as the admin UI receives them: the stored secret is write-only."""
+    result = dict(config)
+    result["secret_access_key"] = ""
+    result["secret_saved"] = bool(config.get("secret_access_key"))
+    return result
 
 
 def encoded(value):
@@ -96,7 +131,18 @@ class Store:
 
     def save(self, cfg):
         self.prepare()
-        write(self.path / "settings.json", encoded(cfg))
+        path = self.path / "settings.json"
+        write(path, encoded(cfg))
+        path.chmod(0o600)
+
+    def _s3(self, item):
+        """Use credentials/endpoint from the server config, target from the snapshot."""
+        cfg = self.config()
+        target = item.get("target") or {}
+        for key in ("bucket", "prefix", "region", "endpoint"):
+            if key in target:
+                cfg[key] = target[key]
+        return S3(cfg)
 
     def _signature(self, item, create=False):
         key = self.path / ".key"
@@ -111,7 +157,7 @@ class Store:
         blob = encoded(dict(item, signature=self._signature(item, create=True)))
         write(staging / MANIFEST, blob)
         if item["storage"] == "s3":
-            S3(item["target"]).upload(item, staging / DATA, blob)
+            self._s3(item).upload(item, staging / DATA, blob)
             (staging / DATA).unlink()
         sync(staging)
         staging.rename(self.path / item["id"])
@@ -146,7 +192,7 @@ class Store:
     def fetch(self, item, staging):
         if item["storage"] == "s3":
             path = staging / DATA
-            S3(item["target"]).download(item, path)
+            self._s3(item).download(item, path)
         else:
             path = self.path / item["id"] / DATA
             if (path.is_symlink() or not path.is_file() or path.stat().st_size != item["size"] or
@@ -156,7 +202,7 @@ class Store:
 
     def delete(self, item):
         if item["storage"] == "s3":
-            remote = S3(item["target"])
+            remote = self._s3(item)
             remote.delete(item["id"], DATA)
             remote.delete(item["id"], MANIFEST)
         folder = self.path / item["id"]
@@ -176,15 +222,20 @@ class S3:
             from botocore.config import Config
         except ImportError:
             raise ArchiveError("На сервере нужен пакет python3-boto3") from None
-        endpoint = os.environ.get("CLOUDPHONES_S3_ENDPOINT") or None
+        endpoint = cfg.get("endpoint") or os.environ.get("CLOUDPHONES_S3_ENDPOINT") or None
         if endpoint:
-            url = urlsplit(endpoint)
-            if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment:
-                raise ArchiveError("Проверьте HTTPS-адрес S3 на сервере")
-        self.client = boto3.session.Session().client(
+            endpoint = endpoint_url(endpoint)
+        session = {}
+        if cfg.get("access_key_id"):
+            session = dict(aws_access_key_id=cfg["access_key_id"],
+                           aws_secret_access_key=cfg.get("secret_access_key", ""))
+        self.client = boto3.session.Session(**session).client(
             "s3", region_name=cfg["region"] or None, endpoint_url=endpoint,
             config=Config(signature_version="s3v4", connect_timeout=8, read_timeout=90,
                           retries={"max_attempts": 3, "mode": "standard"}))
+        # Yandex Object Storage accepts only aws:kms in this header, not AWS's
+        # SSE-S3 value. Custom endpoints get encryption from the bucket defaults.
+        self.encryption = None if endpoint else "AES256"
         self.bucket = cfg["bucket"]
         self.prefix = cfg["prefix"]
 
@@ -196,7 +247,8 @@ class S3:
 
     def _put_checked(self, uid, file, blob):
         address = dict(Bucket=self.bucket, Key=self.key(uid, file))
-        self.client.put_object(**address, Body=blob, ServerSideEncryption="AES256")
+        extra = {"ServerSideEncryption": self.encryption} if self.encryption else {}
+        self.client.put_object(**address, Body=blob, **extra)
         with closing(self.client.get_object(**address)["Body"]) as src:
             if src.read(len(blob) + 1) != blob:
                 raise ArchiveError("Проверка записи в S3 не пройдена")
@@ -210,8 +262,8 @@ class S3:
 
     def upload(self, item, path, manifest):
         uid = item["id"]
-        self.client.upload_file(str(path), self.bucket, self.key(uid, DATA),
-                                ExtraArgs={"ServerSideEncryption": "AES256"})
+        extra = {"ExtraArgs": {"ServerSideEncryption": self.encryption}} if self.encryption else {}
+        self.client.upload_file(str(path), self.bucket, self.key(uid, DATA), **extra)
         try:
             # Multipart ETags are not file hashes. Read back the entire object.
             self.download(item, None)

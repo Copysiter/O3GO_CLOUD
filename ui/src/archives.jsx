@@ -121,30 +121,39 @@ export function StorageSettings({ onClose }) {
               <Cloud /> Подключение S3
             </h3>
             <p className="helper mt-1.5">
-              Панель использует права сервера. Для доступа настройте роль IAM или учётные данные AWS на
-              сервере.
+              Для Яндекс Object Storage: адрес <code>https://storage.yandexcloud.net</code>, регион{' '}
+              <code>ru-central1</code>. Если ключи не заполнены, используются права сервера (роль IAM).
             </p>
           </div>
           {[
             ['bucket', 'Бакет', 'my-phone-backups'],
-            ['region', 'Регион', 'По настройкам сервера'],
+            ['region', 'Регион', 'ru-central1'],
             ['prefix', 'Папка в бакете', 'cloudphones'],
+            ['endpoint', 'Адрес S3 (endpoint)', 'https://storage.yandexcloud.net'],
+            ['access_key_id', 'Access key ID', 'Ключ сервисного аккаунта'],
+            ['secret_access_key', 'Secret access key', 'Секретный ключ'],
           ].map(([field, label, placeholder]) => (
             <Field key={field} label={label} id={'storage-' + field}>
               <input
                 id={'storage-' + field}
+                type={field === 'secret_access_key' ? 'password' : 'text'}
                 className="control"
                 disabled={!!busy}
-                placeholder={placeholder}
+                placeholder={
+                  field === 'secret_access_key' && cfg.secret_saved
+                    ? 'Сохранён. Оставьте пустым, чтобы не менять'
+                    : placeholder
+                }
                 value={cfg[field]}
                 onChange={(e) => edit(field, e.target.value)}
-                autoComplete="off"
+                autoComplete={field === 'secret_access_key' ? 'new-password' : 'off'}
                 spellCheck={false}
                 required={field === 'bucket' && cfg.storage === 's3'}
               />
             </Field>
           ))}
           <p className="helper">
+            Сохранённый secret access key не показывается; оставьте поле пустым, чтобы не менять его.
             Изменения затронут только новые копии. При архивации можно выбрать другое хранилище.
           </p>
           {cfg.bucket && (
