@@ -1005,7 +1005,8 @@ class Handler(BaseHTTPRequestHandler):
             self.need("proxy")
             return self.reply(200, proxies.full(pool.get(m[1])["proxy"]))
         if self.path == "/api/knowledge":
-            self.need("view")
+            if not self.admin():
+                raise Forbidden()
             return self.reply(200, knowledge.listing())
         m = re.fullmatch(r"/api/phones/([a-z0-9-]+)/accessibility", self.path)
         if m:
@@ -1207,7 +1208,8 @@ class Handler(BaseHTTPRequestHandler):
             self.record("сохранил шаблон", str(body["title"]))
             return self.reply(200, saved)
         if self.path == "/api/knowledge":
-            self.need("settings")
+            if not self.admin():
+                raise Forbidden()
             if "remove" in body:
                 knowledge.remove(str(body["remove"]))
                 self.record("удалил запись знаний", str(body["remove"]))

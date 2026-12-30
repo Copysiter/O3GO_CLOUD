@@ -58,9 +58,9 @@ export const pages = {
   roles: ['Роли', Shield, 'users', 'Наборы разрешений для команды'],
   rights: ['Права доступа', KeyRound, 'users', 'Назначение разрешений ролям', 'Права'],
   events: ['Журнал', CalendarDays, 'view', 'События панели, предупреждения и ошибки'],
-  doc: ['База знаний', BookOpen, 'view', 'Руководства по работе с панелью', 'Документы'],
-  note: ['Заметки', Pencil, 'view', 'Общие записи команды'],
-  diary: ['Дневник', Clock, 'view', 'История изменений проекта'],
+  doc: ['База знаний', BookOpen, '@admin', 'Сводка, инструкции, история и эксперименты', 'Документы'],
+  note: ['Заметки', Pencil, '@admin', 'Общие записи администратора'],
+  diary: ['Дневник', Clock, '@admin', 'История изменений проекта'],
   profile: ['Мой профиль', UserRound, null, 'Пароль и активные сеансы'],
 }
 
@@ -72,13 +72,17 @@ const sections = [
       ['keys', 'leases', 'requests'],
       ['users', 'roles', 'rights', 'profile'],
       ['events'],
-      ['doc', 'note', 'diary'],
+      ['doc'],
     ],
   ],
 ]
 const descriptions = { checks: 'Тестирование приложений', events: 'История действий' }
 const colors = ['#93b7f9', '#77cebf', '#f4c27e', '#c4a6ee', '#ed9999']
-export const allowed = (me, id) => !pages[id][2] || me.perms.includes(pages[id][2])
+export const allowed = (me, id) => {
+  const need = pages[id][2]
+  if (need === '@admin') return me.role === 'admin'
+  return !need || me.perms.includes(need)
+}
 
 export function phoneGroups(phones, savedGroups) {
   const counts = new Map(savedGroups.map((name) => [name, 0]))

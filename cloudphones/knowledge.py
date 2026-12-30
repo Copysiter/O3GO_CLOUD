@@ -1,4 +1,4 @@
-"""The knowledge section: project documents, the work diary, and notes written in the panel."""
+"""The knowledge section: structured project documents, history, and admin notes."""
 import json
 import re
 import secrets
@@ -10,20 +10,79 @@ from proxies import UserError
 DOCS = Path(__file__).resolve().parent / "knowledge"   # replaced by every update
 NOTES = Path(__file__).resolve().parent / "notes"      # belongs to the user, updates never touch it
 
+# Affects only ordering in the reader; unknown sections are kept at the end.
+SECTION_ORDER = {
+    "overview": 0, "guides": 10, "architecture": 20, "migration": 30,
+    "history": 40, "experiments": 50, "decisions": 60, "reference": 70,
+    "archive": 80, "index": 90,
+}
 
-def article(path, kind):
+
+def _unquote(value):
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        return value[1:-1]
+    return value
+
+
+def split_frontmatter(text):
+    """Return (metadata, body) for the tiny YAML subset used by the docs.
+
+    Only scalar ``key: value`` lines are required here — no PyYAML dependency.
+    Unknown keys are preserved for the reader.
+    """
+    if not text.startswith("---\n"):
+        return {}, text
+    end = text.find("\n---\n", 4)
+    if end < 0:
+        return {}, text
+    meta = {}
+    for line in text[4:end].splitlines():
+        if not line.strip() or line.lstrip().startswith("#") or ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        meta[key.strip()] = _unquote(value)
+    return meta, text[end + 5:].lstrip("\n")
+
+
+def article(path, section=None):
     text = path.read_text(encoding="utf-8")
-    title = re.search(r"^# (.+)$", text, re.M)
-    return {"id": f"{kind}-{path.stem}", "kind": kind, "title": title[1].strip() if title else path.stem,
-            "file": path.name, "time": int(path.stat().st_mtime), "text": text}
+    meta, body = split_frontmatter(text)
+    title = meta.get("title") or (re.search(r"^# (.+)$", body, re.M) or [None, path.stem])[1]
+    try:
+        order = int(meta.get("order", 999))
+    except (TypeError, ValueError):
+        order = 999
+    result = {
+        "id": meta.get("id") or path.stem,
+        "kind": section or meta.get("section") or path.parent.name,
+        "section": meta.get("section") or section or path.parent.name,
+        "status": meta.get("status") or "current",
+        "title": title.strip(),
+        "file": path.name,
+        "path": path.relative_to(DOCS).as_posix(),
+        "time": int(path.stat().st_mtime),
+        "order": order,
+        "text": text,
+        "body": body,
+    }
+    for key in ("updated", "date", "summary"):
+        if meta.get(key):
+            result[key] = meta[key]
+    return result
 
 
 def listing():
-    diary = sorted((DOCS / "diary").glob("*.md"), reverse=True)
-    docs = sorted(DOCS.glob("*.md"), key=lambda p: (p.name != "README.md", p.name))
-    notes = [json.loads(p.read_text(encoding="utf-8")) for p in NOTES.glob("*.json")]
-    return ([article(p, "diary") for p in diary] + sorted(notes, key=lambda n: n["time"], reverse=True)
-            + [article(p, "doc") for p in docs])
+    docs = [article(path) for path in DOCS.rglob("*.md") if path.is_file()]
+    docs.sort(key=lambda a: (SECTION_ORDER.get(a["section"], 99), a["order"],
+                              a.get("date") or a.get("updated") or "", a["title"]))
+    notes = []
+    for path in NOTES.glob("*.json"):
+        note = json.loads(path.read_text(encoding="utf-8"))
+        note.update({"section": "notes", "kind": "note", "status": "current",
+                     "order": 999, "path": "", "file": "", "body": note.get("text", "")})
+        notes.append(note)
+    return docs + sorted(notes, key=lambda n: n["time"], reverse=True)
 
 
 def note_file(key):
@@ -44,7 +103,7 @@ def save(key, title, text):
         created = json.loads(path.read_text(encoding="utf-8"))["time"]
     else:
         key, created = secrets.token_hex(4), int(time.time())
-        NOTES.mkdir(mode=0o700, exist_ok=True)
+        NOTES.mkdir(mode=0o700, parents=True, exist_ok=True)
         path = NOTES / f"{key}.json"
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps({"id": key, "kind": "note", "title": title, "time": created, "text": text},

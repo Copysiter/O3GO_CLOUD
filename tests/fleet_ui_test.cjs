@@ -408,22 +408,23 @@ async function run() {
     await text("Программа проверки");
     assert.equal((await get("keys")).keys[0].rights, "view");
     await click("База знаний");
-    await page.locator(".sv-index button").first().waitFor();
-    await page.locator(".sv-index button").nth(1).click();
-    assert.equal(
-      await page.locator(".sv-index [aria-current=true]").innerText(),
-      await page.locator(".sv-article h2").innerText(),
-    );
+    await page.locator(".kb-article").waitFor();
+    await text("Сейчас: состояние и план");
+    await click("Инструкции");
+    await page.locator(".kb-card").first().waitFor();
+    await page.locator(".kb-card").first().click();
+    await page.locator(".kb-article h2").waitFor();
+    await page.locator(".kb-back").click();
     await page.waitForTimeout(200);
     await screenshot("knowledge");
     await click("Заметки");
-    await click("Новая запись");
+    await click("Новая заметка");
     await field("title", "Общая");
     await page.locator("textarea").fill("## Цель\n**Документ** для сверки");
     await save();
     await text("Документ");
-    await click("Документы");
     await page.getByLabel("Поиск по всей базе знаний").fill("для сверки");
+    await page.locator(".kb-card").filter({ hasText: "Общая" }).click();
     await page
       .locator(".sv-article strong")
       .filter({ hasText: "Документ" })
@@ -435,8 +436,7 @@ async function run() {
       .locator(".sv-article h2")
       .filter({ hasText: "Исправлено" })
       .waitFor();
-    await click("Документы");
-    await page.locator(".sv-index button").nth(1).waitFor();
+    await page.locator(".kb-back").click();
     await page.setViewportSize({ width: 375, height: 720 });
     await screenshot("knowledge-phone");
     assert.ok(

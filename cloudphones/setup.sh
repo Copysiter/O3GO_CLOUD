@@ -48,11 +48,13 @@ for bin in "$HERE"/vtouch/vtouch-*; do
 done
 python3 "$APP/accounts.py" bootstrap
 if [ -d "$HERE/../docs" ]; then
-  install -d -m 700 "$APP/knowledge" "$APP/knowledge/diary"
-  install -p -m 600 "$HERE"/../docs/*.md "$APP/knowledge/"
-  if [ -d "$HERE/../docs/diary" ]; then
-    install -p -m 600 "$HERE"/../docs/diary/*.md "$APP/knowledge/diary/"
-  fi
+  rm -rf "$APP/knowledge"
+  install -d -m 700 "$APP/knowledge"
+  while IFS= read -r -d '' doc; do
+    rel="${doc#"$HERE/../docs/"}"
+    install -d -m 700 "$APP/knowledge/$(dirname "$rel")"
+    install -p -m 600 "$doc" "$APP/knowledge/$rel"
+  done < <(find "$HERE/../docs" -type f -name '*.md' -print0)
 fi
 install -d -m 700 "$APP"/proxy
 

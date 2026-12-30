@@ -1,15 +1,51 @@
 import { useState, useRef, useEffect } from 'react'
-import { BookOpen, ChevronRight, History, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { ArrowLeft, BookOpen, FlaskConical, History, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
 import { api } from './api'
 import { Button } from './ui/button'
 import { IconButton, Field, Message } from './controls'
 import { useData, Input, Editor } from './resources'
 import { Empty } from './dashboard'
 
-const sections = { doc: 'Документация', note: 'Заметки команды', diary: 'Дневник разработки' }
-const titles = { doc: 'База знаний', note: 'Заметки', diary: 'Дневник' }
-const date = (item) =>
-  new Date(item.time * 1000).toLocaleDateString('ru-RU', { year: 'numeric', month: 'long', day: 'numeric' })
+const SECTIONS = [
+  ['overview', 'Сейчас'],
+  ['guides', 'Инструкции'],
+  ['architecture', 'Устройство'],
+  ['migration', 'Перенос'],
+  ['history', 'История'],
+  ['experiments', 'Эксперименты'],
+  ['decisions', 'Решения'],
+  ['reference', 'Справочники'],
+  ['archive', 'Архив'],
+  ['notes', 'Заметки'],
+]
+const LABEL = Object.fromEntries(SECTIONS)
+const STATUS = { current: 'актуально', partial: 'частично', historical: 'история', archived: 'архив', open: 'открыто' }
+const date = (item) => {
+  const value = item.updated || item.date || item.time
+  const parsed = typeof value === 'number' ? new Date(value * 1000) : new Date(value)
+  return Number.isNaN(parsed.getTime())
+    ? ''
+    : parsed.toLocaleDateString('ru-RU', { year: 'numeric', month: 'long', day: 'numeric' })
+}
+
+function normalize(path) {
+  const out = []
+  for (const part of path.split('/')) {
+    if (!part || part === '.') continue
+    if (part === '..') out.pop()
+    else out.push(part)
+  }
+  return out.join('/')
+}
+
+function excerpt(item) {
+  if (item.summary) return item.summary
+  const line = (item.body || item.text || '')
+    .split('\n')
+    .map((x) => x.trim())
+    .find((x) => x && !x.startsWith('#') && !x.startsWith('---') && !x.startsWith('|') && !x.startsWith('```'))
+  return (line || '').replace(/^[-*] /, '')
+}
 
 // Keep notes as text in React. Resolve links only to known project articles
 // or explicit web addresses. No HTML, inline scripts or embedded resources.
@@ -26,8 +62,13 @@ function ArticleText({ item, articles, read }) {
             {label}
           </a>
         )
-      const file = url.split('#')[0].split('/').pop()
-      const to = articles.find((a) => a.file && a.file === file)
+      const path = url.split('#')[0]
+      const sourceDir = item.path ? item.path.split('/').slice(0, -1).join('/') : ''
+      const relative = normalize(sourceDir + '/' + path)
+      const to =
+        articles.find((a) => (a.path || '') === relative) ||
+        articles.find((a) => (a.path || '').endsWith('/' + path.split('/').pop())) ||
+        articles.find((a) => a.file === path.split('/').pop())
       return to ? (
         <button key={i} className="doc-link" onClick={() => read(to)}>
           {label}
@@ -37,7 +78,7 @@ function ArticleText({ item, articles, read }) {
       )
     })
   const blocks = []
-  const lines = item.text.replace(/\r/g, '').split('\n')
+  const lines = (item.body || item.text || '').replace(/\r/g, '').split('\n')
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i],
       key = i
@@ -90,108 +131,181 @@ function ArticleText({ item, articles, read }) {
   return blocks
 }
 
-export function Knowledge({ page, navigate, can, notify, initialArticle = '' }) {
-  const [data, error, reload] = useData('knowledge')
-  const [needle, search] = useState(''),
-    [id, pick] = useState(initialArticle),
-    [modal, edit] = useState(null)
-  const article = useRef(null)
-  const q = needle.toLowerCase().trim()
-  const found = (data || []).filter((a) =>
-    q ? [a.title, a.text, sections[a.kind]].join(' ').toLowerCase().includes(q) : a.kind === page
+function ArticleCard({ item, onOpen }) {
+  return (
+    <button className="kb-card" onClick={() => onOpen(item)}>
+      <span className="kb-card-meta">
+        <span>{LABEL[item.section] || item.section}</span>
+        <span>{date(item)}</span>
+      </span>
+      <strong>{item.title}</strong>
+      <span className="kb-card-text">{excerpt(item)}</span>
+    </button>
   )
-  const current = found.find((item) => item.id === id) || found[0]
-  const Icon = current?.kind === 'note' ? Pencil : current?.kind === 'diary' ? History : BookOpen
-  const writable = can('settings')
+}
+
+export function Knowledge({ page, initialArticle = '', notify }) {
+  const [data, error, reload] = useData('knowledge')
+  const [needle, search] = useState('')
+  const [id, pick] = useState(initialArticle)
+  const [tab, setTab] = useState(page === 'note' ? 'notes' : page === 'diary' ? 'history' : 'overview')
+  const [modal, edit] = useState(null)
+  const article = useRef(null)
+  const canWrite = true
+  const q = needle.toLowerCase().trim()
+  const docs = data || []
+  const now = docs.find((a) => a.id === 'now') || docs.find((a) => a.section === 'overview')
+  const current = docs.find((a) => a.id === id)
+  const found = q
+    ? docs.filter((a) => [a.title, a.text, LABEL[a.section], a.status].join(' ').toLowerCase().includes(q))
+    : docs.filter((a) => a.section === tab)
+  const categoryCounts = Object.fromEntries(SECTIONS.map(([key]) => [key, docs.filter((a) => a.section === key).length]))
+  const visible = found.filter((a) => a.section !== 'index').sort((a, b) => (a.order || 999) - (b.order || 999))
   const close = () => edit(null)
+
   useEffect(() => {
     search('')
+    pick('')
+    setTab(page === 'note' ? 'notes' : page === 'diary' ? 'history' : 'overview')
   }, [page])
-  function read(item, link = false) {
-    if (link) {
-      search('')
-      navigate(item.kind)
-    }
+
+  useEffect(() => {
+    if (initialArticle) pick(initialArticle)
+  }, [initialArticle])
+
+  function read(item) {
+    setTab(item.section === 'index' ? 'overview' : item.section)
+    search('')
     pick(item.id)
-    requestAnimationFrame(() => {
-      if (
-        article.current?.parentElement.clientWidth < 690 ||
-        article.current?.getBoundingClientRect().top < 80
-      ) {
-        article.current.scrollIntoView({ block: 'start' })
-      }
-    })
+    window.scrollTo({ top: 0, behavior: 'instant' })
   }
+
   return (
     <>
-      <div className="row page-title justify-between">
-        <h1>{titles[page]}</h1>
-        {writable && (
+      <div className="row page-title justify-between kb-title">
+        <div>
+          <h1>База знаний</h1>
+          <p className="helper">Только для администратора · сводка, инструкции, история и эксперименты</p>
+        </div>
+        {canWrite && (
           <Button variant="primary" icon={Plus} onClick={() => edit({})}>
-            Новая запись
+            Новая заметка
           </Button>
         )}
       </div>
-      <div className="sv-library">
+
+      <div className="kb-tools">
         <div className="search">
           <Search />
           <input
             type="search"
             aria-label="Поиск по всей базе знаний"
-            title="Поиск по тексту документов, дневника и заметок"
+            title="Поиск по тексту документов, истории и заметок"
             placeholder="Поиск по всей базе знаний"
             value={needle}
             onChange={(e) => search(e.target.value)}
           />
           {needle && <IconButton label="Очистить поиск" icon={X} onClick={() => search('')} />}
         </div>
-        <Message error={!!error}>{error || (!data ? 'Загружаем материалы…' : '')}</Message>
-        {data && !current && (
-          <Empty
-            icon={q ? Search : BookOpen}
-            title={
-              q ? 'Ничего не найдено' : page === 'note' ? 'Здесь будут ваши записи' : 'Материалов пока нет'
-            }
-            text={q ? 'Попробуйте другое слово или очистите поиск.' : undefined}
-          />
-        )}
-        {current && (
-          <div id="sv-reading">
-            <div className="sv-index" aria-label="Статьи" role="navigation">
-              {found.map((a) => (
-                <button key={a.id} onClick={() => read(a)} aria-current={a.id === current.id} title={a.title}>
-                  <span>
-                    {a.title}
-                    {(q || a.kind !== 'doc') && <small>{q ? sections[a.kind] : date(a)}</small>}
-                  </span>
-                  <ChevronRight />
-                </button>
+      </div>
+
+      <Message error={!!error}>{error || (!data ? 'Загружаем материалы…' : '')}</Message>
+
+      {current && !q ? (
+        <div id="kb-reading">
+          <button className="kb-back" onClick={() => pick('')}>
+            <ArrowLeft size={15} /> {LABEL[current.section] || 'База знаний'}
+          </button>
+          <article className="panel sv-article kb-article" ref={article}>
+            <div className="row justify-between kb-meta-row">
+              <small className="row">
+                {current.section === 'history' ? <History /> : current.section === 'experiments' ? <FlaskConical /> : <BookOpen />}
+                {LABEL[current.section] || current.section}
+                {current.updated || current.date ? ' · ' + date(current) : ''}
+              </small>
+              <span className={'kb-status ' + (current.status || 'current')}>
+                {STATUS[current.status] || current.status}
+              </span>
+              {canWrite && current.kind === 'note' && (
+                <div className="row">
+                  <IconButton label="Изменить запись" icon={Pencil} onClick={() => edit(current)} />
+                  <IconButton
+                    label="Удалить запись"
+                    icon={Trash2}
+                    onClick={() => edit({ ...current, remove: true })}
+                  />
+                </div>
+              )}
+            </div>
+            <h2>{current.title}</h2>
+            <ArticleText item={current} articles={docs} read={read} />
+          </article>
+        </div>
+      ) : (
+        <div className="kb-page">
+          <nav className="kb-tabs" aria-label="Разделы базы знаний">
+            {SECTIONS.map(([key, label]) => (
+              <button
+                key={key}
+                className="kb-tab"
+                aria-pressed={!q && tab === key}
+                aria-label={label}
+                onClick={() => {
+                  search('')
+                  setTab(key)
+                }}
+              >
+                {label}
+                {categoryCounts[key] ? <small>{categoryCounts[key]}</small> : null}
+              </button>
+            ))}
+          </nav>
+
+          {q ? (
+            <>
+              <p className="helper kb-result-line">
+                Найдено {found.length} · {needle}
+              </p>
+              {found.length ? (
+                <div className="kb-grid">
+                  {found.map((a) => (
+                    <ArticleCard key={a.id} item={a} onOpen={read} />
+                  ))}
+                </div>
+              ) : (
+                <Empty icon={Search} title="Ничего не найдено" text="Попробуйте другое слово или очистите поиск." />
+              )}
+            </>
+          ) : tab === 'overview' ? (
+            <>
+              {now && (
+                <article className="panel sv-article kb-article kb-summary">
+                  <h2>{now.title}</h2>
+                  <ArticleText item={now} articles={docs} read={read} />
+                </article>
+              )}
+              <h3 className="kb-section-title">Разделы</h3>
+              <div className="kb-grid kb-grid-compact">
+                {SECTIONS.filter(([key]) => key !== 'overview').map(([key, label]) => (
+                  <button key={key} className="kb-card kb-card-section" onClick={() => setTab(key)}>
+                    <strong>{label}</strong>
+                    <span className="kb-card-text">{categoryCounts[key]} материалов</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : visible.length ? (
+            <div className="kb-grid">
+              {visible.map((a) => (
+                <ArticleCard key={a.id} item={a} onOpen={read} />
               ))}
             </div>
-            <article className="panel sv-article" ref={article}>
-              <div className="row justify-between">
-                <small className="row">
-                  <Icon />
-                  {sections[current.kind]}
-                  {current.kind !== 'doc' && ' · ' + date(current)}
-                </small>
-                {writable && current.kind === 'note' && (
-                  <div className="row">
-                    <IconButton label="Изменить запись" icon={Pencil} onClick={() => edit(current)} />
-                    <IconButton
-                      label="Удалить запись"
-                      icon={Trash2}
-                      onClick={() => edit({ ...current, remove: true })}
-                    />
-                  </div>
-                )}
-              </div>
-              <h2>{current.title}</h2>
-              <ArticleText item={current} articles={data} read={(a) => read(a, true)} />
-            </article>
-          </div>
-        )}
-      </div>
+          ) : (
+            <Empty icon={BookOpen} title="Здесь пока пусто" />
+          )}
+        </div>
+      )}
+
       {modal &&
         (modal.remove ? (
           <Editor
@@ -205,19 +319,18 @@ export function Knowledge({ page, navigate, can, notify, initialArticle = '' }) 
               notify('Запись удалена')
             }}
           >
-            <p className="break-all">«{modal.title}» исчезнет из базы знаний команды.</p>
+            <p className="break-all">«{modal.title}» исчезнет из базы знаний.</p>
           </Editor>
         ) : (
           <Editor
             wide
-            title={modal.id ? 'Изменить запись' : 'Новая запись'}
+            title={modal.id ? 'Изменить запись' : 'Новая заметка'}
             onClose={close}
             onSave={async (v) => {
               const result = await api('knowledge', { ...v, id: modal.id || '' })
               pick(result.id)
               search('')
               reload()
-              navigate('note')
               notify('Запись сохранена')
             }}
           >
@@ -233,9 +346,7 @@ export function Knowledge({ page, navigate, can, notify, initialArticle = '' }) 
                 defaultValue={modal.text}
               />
             </Field>
-            <p className="helper">
-              Запись видна команде. Доступны заголовки, ссылки, выделение и код Markdown.
-            </p>
+            <p className="helper">Заметку видит только администратор. Доступны заголовки, ссылки, выделение и код Markdown.</p>
           </Editor>
         ))}
     </>
