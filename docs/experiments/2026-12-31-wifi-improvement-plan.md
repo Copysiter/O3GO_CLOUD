@@ -27,10 +27,20 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   Паши. В нашем `wifi1-radio` сеть открытая (`Security type: 0`), потому что
   hostapd + WPA2 на hwsim падал с `key addition failed`. Добиться
   WPA2-PSK/CCMP (или WPA3) хотя бы для клиента; проверить `WifiInfo`.
-- [ ] **SIM/сотовый слой.** Добавить `TelephonyManager`-хуки (как в
+  *Попытка 31.12:* hostapd с `wpa=2`, `WPA-PSK`, CCMP на том же AP снова
+  дал `nl80211: kernel reports: key addition failed` / Interface
+  initialization failed. Вернули open-конфиг, соединение восстановлено.
+  Пока не решено.
+- [x] **SIM/сотовый слой.** Добавить `TelephonyManager`-хуки (как в
   `wifi3-hooks`): feature-флаги, оператор страны прокси (для TG —
   Togo Cell `61501`), `sim_state=READY`, LTE. Не подменять сам Wi-Fi —
   настоящий Wi-Fi остаётся.
+  *Сделано 31.12:* в `wifi1-radio` добавлены telephony-only хуки
+  `framework.jar`, `zz_redro_profile.rc` и telephony feature XML
+  (seed `wifi1-radio` выбрал Moov Togo 61503). App-проба:
+  `telephony_feature=true`, `network_operator=61503`, `sim_state=5`,
+  Wi-Fi остался настоящим (`active_interface=wlan0`). Для будущего
+  пересоздания собран образ `cloudphones/exp:13-google-root-wifi-sim`.
 - [ ] **Скрыть `wan0`.** `eth0→wan0` убирает Ethernet из netd, но
   `NetworkInterface.getNetworkInterfaces()` / `getifaddrs()` всё ещё видят
   `wan0`. Проверить и закрыть: отдельный namespace/фильтр app-UID интерфейсов.
@@ -41,9 +51,16 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   `192.168.77.1`, DNS `8.8.8.8` — одинаковый шаблон. Выводить подсеть,
   адрес и шлюз из имени телефона (`192.168.0.x`/`1.x`/`10.0.0.x` и т.п.),
   типичный DNS шлюза/провайдера. Не использовать один `192.168.77.0/24`.
-- [ ] **RSSI.** У hwsim в PoC фиксированный −20/−30 dBm. Точечно
+- [x] **RSSI.** У hwsim в PoC фиксированный −20/−30 dBm. Точечно
   подменять `WifiInfo.getRssi()` на −42…−68 и слегка менять со временем
   (отдельный hook, не весь `network_profile`).
+  *Сделано 31.12:* на `wifi1-radio` применены только `WIFI_PATCHES`
+  (WifiManager/WifiInfo) из redro; значения совпадают с реальным AP:
+  SSID `TP-Link_75DA`, BSSID/MAC те же, частота 2462, link speed 130,
+  standard 4. App-UID `getRssi()` теперь −52 (значение в rc −53;
+  redro-хук даёт +2), system `cmd wifi status` по-прежнему показывает
+  −20 — хук действует только для app UID. Без location permission
+  `WifiInfo.getSSID()` возвращает `<unknown ssid>`, как на телефоне.
 
 ### P1 — надёжность, автономность, проверки
 
@@ -97,3 +114,30 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
    константами.
 5. После каждого изменения — app-UID проба, выход через прокси, отсутствие
    утечки, телефон остаётся работающим.
+
+## Журнал выполнения
+
+### 31.12
+
+- План сохранён до начала работ; ветка `experiment/kernel-wifi-hiding`.
+- WPA2 попробован на `wifi1-radio`: не поднялся (см. P0), откатились на
+  рабочую открытую сеть. После отката Wi-Fi пришлось переподключить
+  (`cmd wifi set-wifi-enabled` + `start-scan`) — автоматического
+  переподключения после падения AP не было.
+- SIM-хуки добавлены в `wifi1-radio` in place (remount root rw → файлы →
+  `adb reboot`): Wi-Fi-стек, RRO и `/data` на месте, AP/прокси-маршрут
+  восстановились после ребута, но **hwsim-радио при ребуте контейнера
+  исчезло**: понадобилось заново `modprobe mac80211_hwsim radios=2`,
+  перенести клиентское радио в netns и поднять AP. Это подтверждает пункт
+  «самодостаточный init-сервис» как обязательный.
+- Для RSSI-хука перезапускали только zygote (`stop; start`) — hwsim-радио
+  в netns сохранилось (в отличие от полного ребута). Новые `ro.redro.*`
+  значения подхватились после `resetprop` + `stop/start` (обычный
+  `setprop` для `ro.*` после старта запрещён). Обновлённый rc уже
+  записан, так что после следующего ребута значения будут прежними.
+- Итоговое состояние `wifi1-radio`: app UID видит `telephony_feature=true`,
+  оператор 61503, `sim_state=5`, `active_transport_wifi=true`,
+  `active_interface=wlan0`, `wifi_enabled=true`, RSSI −52, 2462 МГц,
+  130 Мбит/с; system `dumpsys connectivity` — WIFI VALIDATED, ping
+  8.8.8.8 проходит; `ETH0` в Connectivity нет.
+- `wifi2-transport` и `wifi3-hooks` не изменялись, остаются running.

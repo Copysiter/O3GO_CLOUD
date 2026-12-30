@@ -32,7 +32,8 @@ Home и по одному TG-прокси на каждый. Все три пр�
 `wifi1`/`wifi3` — `/system/product/priv-app/GmsCore/GmsCore.apk`.
 Все три по-прежнему видны в панели как работающие.
 
-Проверка сделана одинаковым app-UID зондом
+Первичная проверка (ещё до SIM/RSSI-доработок из
+[плана улучшений](2026-12-31-wifi-improvement-plan.md)) сделана одинаковым app-UID зондом
 `dev.redro.profileprobe` (из redro; собран под Android 33 manifest,
 запущен с `--ez measure_hardware true`). `dumpsys`/`cmd` выполняются от
 shell, поэтому в варианте 3 они НЕ показывают подмену — это ожидаемо:
