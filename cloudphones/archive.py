@@ -253,6 +253,10 @@ class Service:
                 os.close(lock)
         except ArchiveError as e:
             error = str(e)
+        except proxies.UserError as e:
+            # These messages are written for the operator (bad command, missing
+            # proxy interface, etc.) and may explain a restore failure.
+            error = str(e)
         except Exception as e:
             # SDK, proxy and subprocess errors can contain credentials. Do not copy them into the API.
             error = f"Сбой на этапе «{self.jobs[name]['stage']}» ({type(e).__name__})"
@@ -374,7 +378,7 @@ class Service:
                         "Восстановление остановлено; подтвердите смену IP, чтобы продолжить")
             self._stage(name, "Подготовка образа Android")
             image = self._image(item)
-            self._stage(name, "Создание контейнера")
+            self._stage(name, "Подключение прокси")
             with self.create_lock:
                 vacant(name)
                 port = self._port(item)
@@ -386,6 +390,7 @@ class Service:
                     proxies.clear(port)
                     if proxy:
                         proxies.apply(port, proxy)
+                    self._stage(name, "Создание контейнера")
                     for parent in (device.DATA, device.STATE):
                         dest = parent / name
                         (staging / parent.name / name).rename(dest)

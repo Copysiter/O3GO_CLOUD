@@ -217,10 +217,19 @@ def wall():
 
 def attach(port):
     device = f"cpt{port}"
-    for _ in range(50):
-        if Path(f"/sys/class/net/{device}").exists():
+    # The TUN device appears slightly before it is IFF_UP. Waiting only for the
+    # path can make `ip route replace ... dev cpt<port>` fail with "Device for
+    # nexthop is not up" during the first start after a restore.
+    for _ in range(100):
+        try:
+            flags = int(Path(f"/sys/class/net/{device}/flags").read_text().strip(), 16)
+        except (OSError, ValueError):
+            flags = 0
+        if flags & 1:  # IFF_UP
             break
         time.sleep(0.2)
+    else:
+        raise UserError(f"Интерфейс прокси {device} не поднялся")
     run(["sysctl", "-qw", f"net.ipv4.conf.{device}.rp_filter=2"])
     run(["ip", "route", "replace", "default", "dev", device, "table", str(port)])
 
