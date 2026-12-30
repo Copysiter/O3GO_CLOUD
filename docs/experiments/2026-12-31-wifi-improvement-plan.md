@@ -74,9 +74,14 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   hostapd/dnsmasq запускаются в netns через `nsenter`, NAT внутри
   контейнера в `eth0`. Без init-сервиса/автозапуска это ещё не
   переживает рестарт контейнера.
-- [ ] Сторож: проверять `wi-fi VALIDATED`, `wpa_supplicant` жив, маршрут
+- [~] Сторож: проверять `wi-fi VALIDATED`, `wpa_supplicant` жив, маршрут
   через таблицу порта; перезапускать с backoff; никакого fallback на
   прямой интернет. Blackhole остаётся защитой от утечки.
+  *Частично 31.12:* установлен системный сервис
+  `cloudphones-wifi1-lab-route.service` (`/usr/local/sbin/cloudphones-wifi1-lab-route.sh`),
+  который каждые 5 с возвращает таблицу 1003 на `default via 10.77.0.1
+  dev eth0` и link-route `10.77.0.0/24`. Он проверяет только наличие
+  `wlan0`; полный health/restart при отсутствии радио ещё не автоматизирован.
 - [ ] Привязать Wi-Fi-идентичность к сохранённому профилю/снимку телефона
   (`device.json`/state), а не только к имени; архивировать и
   восстанавливать её без изменений.
@@ -180,3 +185,10 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
 - Текущее состояние `wifi1-radio`: настоящий `wlan0` (создан внутри
   контейнера), `WIFI` VALIDATED, ping через прокси-таблицу, SIM и
   RSSI-хуки на месте. `wifi2`/`wifi3` не трогали.
+- Следующая проверка подтвердила, что WPA2 не поднимается и на паре
+  in-container радио (та же ошибка broadcast GTK `NEW_KEY`). После
+  отката на open Wi-Fi подключился не сразу: Android заблокировал сеть
+  после auth-failure. Помогли remove/re-add suggestion + scan, затем
+  снова потребовался route watcher. Установлен постоянный systemd
+  route-сторож (выше); без него netd периодически возвращает default
+  через локальный AP (hairpin).
