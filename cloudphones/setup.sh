@@ -40,6 +40,7 @@ modprobe tun >/dev/null 2>&1 || true
 
 install -d -m 700 "$APP" "$APP"/data
 install -m 644 "$HERE"/*.py "$HERE/magisk.rc" "$HERE/index.html" "$HERE/flags.zip" "$HERE/home.apk" "$APP"/
+install -m 755 "$HERE/resetprop" "$APP/resetprop"
 install -d -m 755 "$APP/vtouch"
 install -m 644 "$HERE/vtouch/vtouch.c" "$APP/vtouch/vtouch.c"
 for bin in "$HERE"/vtouch/vtouch-*; do
