@@ -1,7 +1,7 @@
 import { ClipboardPaste, HardDrive } from 'lucide-react'
 import { Upload, validApk } from './resources'
 import { useRef, useState } from 'react'
-import { AudioLines, Copy, Cpu, ExternalLink, PanelTop } from './icons'
+import { AudioLines, Copy, Cpu, ExternalLink, Info, PanelTop } from './icons'
 import { Button } from './ui/button'
 import { Choice, Field, IconButton, Message, Modal, Segment, Toggle } from './controls'
 import { api, command, notifyError, sendFile, streamModes } from './api'
@@ -198,6 +198,12 @@ export default function Form({
                 checked={prefs.tiles}
                 onChange={(tiles) => setPrefs({ ...prefs, tiles })}
               />
+              <Toggle
+                icon={Info}
+                label="Подсказки при наведении"
+                checked={prefs.hints}
+                onChange={(hints) => setPrefs({ ...prefs, hints })}
+              />
               {admin && (
                 <Button icon={HardDrive} onClick={storage}>
                   Хранилище архивов
@@ -205,7 +211,8 @@ export default function Form({
               )}
               <p className="helper">
                 В режиме «Быстрее» используется H.264, до 30 кадров/с. Во время управления телефоном фоновые
-                снимки приостанавливаются.
+                снимки приостанавливаются. Подсказки появляются только при наведении мыши на настольном
+                устройстве и не показываются на сенсорных экранах.
               </p>
             </>
           )}

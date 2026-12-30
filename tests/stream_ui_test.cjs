@@ -213,7 +213,7 @@ async function main() {
       const frame = page.locator('#streamFrame[src*="phone.html"]');
       await frame.waitFor();
       await page
-        .locator('.viewer-quality .helper[title="H.264 · 394 × 832"]')
+        .locator('.viewer-quality .helper[data-hint="H.264 · 394 × 832"]')
         .waitFor();
       return new URL(await frame.getAttribute("src"));
     }
@@ -366,6 +366,39 @@ async function main() {
     assert.ok(thumbs > before);
     await click("Список");
     await page.waitForFunction(() => window.liveImageURLs.size === 0);
+    const settingsButton = page.getByRole("button", { name: "Настройки", exact: true });
+    const tooltip = page.locator("#site-tooltip");
+    await settingsButton.hover();
+    await page.waitForFunction(() => {
+      const node = document.querySelector("#site-tooltip");
+      return node && !node.hidden && node.textContent.trim();
+    });
+    assert.equal(await tooltip.innerText(), "Настройки");
+    assert.equal(await settingsButton.getAttribute("title"), null);
+    assert.equal(await settingsButton.getAttribute("data-hint"), "Настройки");
+    await click("Настройки");
+    const hintSwitch = page.getByRole("switch", { name: "Подсказки при наведении" });
+    assert.equal(await hintSwitch.isChecked(), true);
+    await hintSwitch.click();
+    await click("Сохранить");
+    assert.equal(await page.evaluate(() => localStorage.getItem("cp.hints")), "false");
+    await page.mouse.move(0, 0);
+    await settingsButton.hover();
+    await page.waitForTimeout(650);
+    assert.equal(await tooltip.isVisible(), false);
+    await click("Настройки");
+    await hintSwitch.click();
+    await click("Сохранить");
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => {
+      const node = document.querySelector('button[aria-label="Настройки"]');
+      node.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "touch" }));
+    });
+    await page.waitForTimeout(650);
+    assert.equal(await tooltip.isVisible(), false);
+    await settingsButton.hover();
+    await page.waitForFunction(() => !document.querySelector("#site-tooltip").hidden);
+    await page.mouse.move(0, 0);
     assert.deepEqual(errors, []);
     console.log(
       "PASS: Lucide icons, video settings, screenshot cancellation, stale frames, URL cleanup, close and reopen",

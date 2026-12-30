@@ -156,8 +156,8 @@ async function run() {
     const permissions = page.getByRole("dialog", { name: "Права доступа" });
     await click("Поддержка");
     await permissions.getByText("Экспорт", { exact: true }).waitFor();
-    assert.equal(await permissions.locator('li[title="Разрешено"]').count(), 2);
-    assert.ok(await permissions.locator('li[title="Нет доступа"]').count());
+    assert.equal(await permissions.locator('li[data-hint="Разрешено"]').count(), 2);
+    assert.ok(await permissions.locator('li[data-hint="Нет доступа"]').count());
     assert.equal(await permissions.getByRole("switch").count(), 0);
     await page.keyboard.press("Escape");
     await permissions.waitFor({ state: "hidden" });

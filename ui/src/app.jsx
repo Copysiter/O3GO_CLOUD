@@ -13,6 +13,7 @@ import Form, { noFilter } from './forms'
 import { Player } from './screen'
 import { api, command, notifyError, remember, pref } from './api'
 import { cn } from './ui/cn'
+import { useTooltips } from './tooltips'
 
 import { Frame, allowed, pages, phoneGroups } from './navigation'
 import { AuthGate, Accounts } from './auth'
@@ -44,6 +45,7 @@ function App({ me }) {
     audio: pref('audio', 'false') === 'true',
     mode: pref('mode', 'fast'),
     tiles: pref('tiles', 'true') === 'true',
+    hints: pref('hints', 'true') === 'true',
   }))
   const [layout, setLayout] = useState(pref('layout', 'grid')),
     [notice, setNotice] = useState(null)
@@ -58,6 +60,7 @@ function App({ me }) {
   const [busy, setBusy] = useState(new Set()),
     locked = useRef(new Set()),
     rev = useRef(0)
+  useTooltips(settings.hints)
   const current = phones?.find(
     (p) => p.name === player?.name && p.state === 'running' && !p.archiving && !p.lease && !p.checking
   )

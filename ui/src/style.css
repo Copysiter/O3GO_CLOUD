@@ -1608,6 +1608,26 @@
     opacity: 0;
   }
 }
+#site-tooltip {
+  position: fixed;
+  z-index: 10000;
+  max-width: min(300px, calc(100vw - 20px));
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: var(--fg);
+  color: var(--bg);
+  box-shadow: 0 5px 22px rgba(17, 17, 17, 0.22);
+  font-size: 12.5px;
+  font-weight: 450;
+  line-height: 1.45;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  white-space: normal;
+}
+#site-tooltip[hidden] {
+  display: none;
+}
 .viewer-tools {
   display: flex;
   flex-direction: column;
