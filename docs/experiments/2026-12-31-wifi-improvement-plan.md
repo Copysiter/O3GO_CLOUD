@@ -44,6 +44,16 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
 - [ ] **Скрыть `wan0`.** `eth0→wan0` убирает Ethernet из netd, но
   `NetworkInterface.getNetworkInterfaces()` / `getifaddrs()` всё ещё видят
   `wan0`. Проверить и закрыть: отдельный namespace/фильтр app-UID интерфейсов.
+  *Проверка 31.12:* app-UID видит `["wlan1","eth0","wlan0","lo"]` (в т.ч.
+  AP-интерфейс `wlan1`). Пара `eth0→wan0` не делалась.
+  Пытались отфильтровать app-UID в `java.net.NetworkInterface.getAll()`
+  внутри `core-oj.jar` (оставлять только `wlan0`/`lo`), но патч не
+  загрузился: в `/system/framework/x86_64/boot.art` лежит старая
+  компиляция, а `odrefresh --force-compile` (запущен с env zygote)
+  артефакты создал, но после следующего `stop;start`/ребута они не
+  использовались (каталог очищен). `core-oj.jar` возвращён в исходное
+  состояние. Нужен другой механизм скрытия (например, плоский
+  namespace-фильтр или корректная пересборка boot image).
 - [ ] **Не светить реализацию.** Проверить, не видны ли app UID hostapd/
   `wpa_supplicant` (лишние процессы, `logcat`, `/proc`), не светятся ли
   `redroid`-имена, имена файлов/сервисов, `hostapd`/`simulated_hostapd`.
@@ -74,14 +84,27 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   hostapd/dnsmasq запускаются в netns через `nsenter`, NAT внутри
   контейнера в `eth0`. Без init-сервиса/автозапуска это ещё не
   переживает рестарт контейнера.
+  *Обновлено 31.12:* добавлен host-systemd maintainer
+  `cloudphones-wifi1-lab-maintain.service` (пока вне кода панели),
+  который после рестарта контейнера создаёт радио, восстанавливает AP,
+  dnsmasq, NAT и включает Wi‑Fi; после двух реальных `docker restart`
+  снова получилось `VALIDATED WIFI` + ping. Он же реагирует на
+  пропажу hostapd/dnsmasq (проверка `iw info`/pgrep). Конфиги лежат в
+  `/etc/cloudphones-wifi1-lab/`. Это уже автовосстановление на стенде,
+  но ещё не встроено в `maintain`/образ панели.
 - [~] Сторож: проверять `wi-fi VALIDATED`, `wpa_supplicant` жив, маршрут
   через таблицу порта; перезапускать с backoff; никакого fallback на
   прямой интернет. Blackhole остаётся защитой от утечки.
   *Частично 31.12:* установлен системный сервис
   `cloudphones-wifi1-lab-route.service` (`/usr/local/sbin/cloudphones-wifi1-lab-route.sh`),
   который каждые 5 с возвращает таблицу 1003 на `default via 10.77.0.1
-  dev eth0` и link-route `10.77.0.0/24`. Он проверяет только наличие
-  `wlan0`; полный health/restart при отсутствии радио ещё не автоматизирован.
+  dev eth0` и link-route `10.77.0.0/24`. Сам route-guard проверяет только
+  наличие `wlan0`; полный health/restart делает maintainer (ниже).
+  *Исправлено 31.12:* таблица теперь вычисляется как
+  `1000 + ifindex(wlan0)` (после пересоздания радио ifindex изменился
+  3→5, старый 1003 больше не работал); если таблицы правильные, Wi‑Fi
+  валидируется. `KillMode=process` в systemd-юнитах — иначе
+  перезапуск maintainer убивал hostapd/dnsmasq (они в его cgroup).
 - [ ] Привязать Wi-Fi-идентичность к сохранённому профилю/снимку телефона
   (`device.json`/state), а не только к имени; архивировать и
   восстанавливать её без изменений.
@@ -192,3 +215,35 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   снова потребовался route watcher. Установлен постоянный systemd
   route-сторож (выше); без него netd периодически возвращает default
   через локальный AP (hairpin).
+
+### 31.12, ночь — автовосстановление и попытка скрыть интерфейсы
+
+- Написан host-systemd maintainer `cloudphones-wifi1-lab-maintain.service`
+  (Python `/usr/local/sbin/cloudphones-wifi1-lab-maintain.py`): после
+  рестарта контейнера находит отсутствие `wlan0`/`wlan1`, запускает
+  `mac80211_create_radios 2 4660`, переименовывает/задаёт MAC, поднимает
+  hostapd/dnsmasq/NAT, включает Wi‑Fi. Два реальных `docker restart
+  cp-wifi1-radio` прошли автоматически: снова `VALIDATED WIFI`, ping ок.
+- По пути выявлены и исправлены три грабли: (1) systemd по умолчанию
+  убивает hostapd/dnsmasq из control group при `systemctl restart`
+  maintainer — добавлен `KillMode=process`; (2) после пересоздания
+  радио `ifindex wlan0` меняется 3→5, поэтому route-guard должен
+  вычислять таблицу `1000+ifindex`, а не хардкодить 1003;
+  (3) первый `cmd wifi set-wifi-enabled enabled` после boot гоняется
+  со стартом WifiService и теряется — health-loop повторяет enable/scan.
+  Конфиги hostapd/dnsmasq вынесены в `/etc/cloudphones-wifi1-lab/`,
+  чтобы пережить ребут хоста (ребут хоста не тестировали).
+- `NetworkInterface` app-UID: измерено, что приложение с INTERNET
+  разрешением видит `["wlan1","eth0","wlan0","lo"]` (AP-интерфейс
+  `wlan1` и `eth0` утекают). Спатчил `core-oj.jar` — фильтр
+  `NetworkInterface.getAll()` для UID>=10000 оставляет `wlan0`+`lo`.
+  Патч не загрузился: в `/system/framework/x86_64/boot.art` старая
+  компиляция; `odrefresh --force-compile` с env zygote создал
+  data-артефакты, но после `stop;start`/ребута они не использовались.
+  Обе копии `core-oj.jar` возвращены в исходное состояние. Пункт
+  «скрыть интерфейсы» остаётся открытым; вариант — корректная
+  пересборка boot image или другой фильтр.
+- Инцидент: после `systemctl restart maintainer` wifi1 на время остался
+  без hostapd/dnsmasq, и ADB стал `offline` (нет валидного default
+  network). После починки route-guard/healthloop ADB вернулся в
+  `device` без отдельного рестарта.
