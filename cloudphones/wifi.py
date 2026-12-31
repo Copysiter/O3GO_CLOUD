@@ -39,7 +39,7 @@ def versions():
 def _assets_stamp():
     h = hashlib.sha256()
     for path in sorted(ASSETS.rglob("*")):
-        if path.is_file():
+        if path.is_file() and not path.name.startswith("._") and path.name != ".DS_Store":
             h.update(str(path.relative_to(ASSETS)).encode("utf-8"))
             h.update(path.read_bytes())
     return h.hexdigest()
@@ -67,7 +67,10 @@ def image(android, google, root):
         work = Path(tempfile.mkdtemp(prefix="wifi-build-"))
         try:
             ctx = work / "context"
-            shutil.copytree(ASSETS / "vendor", ctx / "vendor")
+            # macOS tar can create AppleDouble "._*" files on extraction; they
+            # are metadata, not Android files, and must never enter the image.
+            shutil.copytree(ASSETS / "vendor", ctx / "vendor",
+                            ignore=shutil.ignore_patterns("._*", ".DS_Store"))
             for name in ("vendor_hals.xml", "wpa_supplicant.rc", "wifi-iface-rro.apk",
                          "mac80211_create_radios"):
                 shutil.copy2(ASSETS / name, ctx / name)
