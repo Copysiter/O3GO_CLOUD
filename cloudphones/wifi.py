@@ -1,0 +1,240 @@
+"""Virtual Wi-Fi for the experimental ``wifi1-radio`` phone.
+
+This is the first panel-side incarnation of the setup that was built by hand
+on the dev stand: two mac80211_hwsim radios inside the container netns,
+hostapd on wlan1, a DHCP server and NAT in the container, and the netd-table
+hairpin workaround for wlan0.
+
+The identity is persisted in ``state/<phone>/wifi.json``.  An existing phone
+keeps its SSID/BSSID/MAC/channel/subnet after a boot; a new phone gets a
+deterministic identity from its name.  Only a phone whose meta has
+``wifi: true`` is touched.
+"""
+import hashlib
+import json
+import re
+import subprocess
+import time
+from pathlib import Path
+
+import device
+
+
+def _identity_path(name):
+    return device.folder(name) / "wifi.json"
+
+
+def identity(name):
+    """Return the saved Wi-Fi identity; create a deterministic one if absent."""
+    path = _identity_path(name)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("ssid"):
+            return data
+    except (OSError, ValueError):
+        pass
+    h = hashlib.sha256(name.encode("utf-8")).hexdigest()
+    data = {
+        "ssid": "TP-Link_" + h[-4:].upper(),
+        "bssid": "50:c7:bf:" + ":".join((h[0:2], h[2:4], h[4:6])),
+        "mac": "9c:e0:63:" + ":".join((h[6:8], h[8:10], h[10:12])),
+        "channel": (1, 6, 11)[int(h[12:14], 16) % 3],
+        "subnet": int(h, 16) % 254 + 1,       # wifi1-radio -> 192.168.94.0/24
+        "host": 1,
+        "client": 82,
+        "dns": ["8.8.8.8", "1.1.1.1"],
+        "hostapd_conf": "/etc/cloudphones-wifi-lab/%s.hostapd.conf" % name,
+        "dnsmasq_conf": "/etc/cloudphones-wifi-lab/%s.dnsmasq.conf" % name,
+    }
+    device.folder(name)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return data
+
+
+def wanted(name):
+    import meta
+    return bool(meta.read(name).get("wifi"))
+
+
+def _run(args, timeout=60):
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+
+
+def _docker(*args, timeout=60):
+    return _run(["docker", *args], timeout=timeout)
+
+
+def _dsh(name, script, timeout=60):
+    return _docker("exec", "cp-" + name, "/system/bin/sh", "-c", script, timeout=timeout)
+
+
+def _ns(pid, *args, timeout=60):
+    return _run(["nsenter", "-t", str(pid), "-n", *args], timeout=timeout)
+
+
+def _pid(name):
+    out = _docker("inspect", "-f", "{{.State.Pid}} {{.State.Running}}", "cp-" + name).stdout.split()
+    if len(out) != 2 or out[1] != "true":
+        return None
+    return int(out[0])
+
+
+def _booted(name):
+    return _dsh(name, "getprop sys.boot_completed", 10).stdout.strip() == "1"
+
+
+def _interfaces(name):
+    out = _dsh(name, "ls /sys/class/net 2>/dev/null", 10).stdout.split()
+    return {x for x in out if x.startswith("wlan")}
+
+
+def _prefix(data):
+    return "%d.%d.%d" % (192, 168, int(data["subnet"]))
+
+
+def _write_configs(name, data):
+    """Write hostapd/dnsmasq configs for the persisted identity (idempotent)."""
+    cfg_h = Path(data["hostapd_conf"])
+    cfg_d = Path(data["dnsmasq_conf"])
+    cfg_h.parent.mkdir(parents=True, exist_ok=True)
+    cfg_d.parent.mkdir(parents=True, exist_ok=True)
+    host = _prefix(data) + "." + str(data["host"])
+    client = _prefix(data) + "." + str(data["client"])
+    first = _prefix(data) + ".50"
+    last = _prefix(data) + ".150"
+    cfg_h.write_text(
+        "interface=wlan1\n"
+        "driver=nl80211\n"
+        "ssid=%s\n"
+        "bssid=%s\n"
+        "hw_mode=g\n"
+        "channel=%d\n"
+        "country_code=US\n"
+        "ieee80211n=1\n"
+        "wmm_enabled=1\n"
+        "auth_algs=1\n" % (data["ssid"], data["bssid"], int(data["channel"])),
+        encoding="utf-8")
+    cfg_d.write_text(
+        "interface=wlan1\n"
+        "bind-interfaces\n"
+        "port=0\n"
+        "dhcp-range=%s,%s,255.255.255.0,12h\n"
+        "dhcp-option=3,%s\n"
+        "dhcp-option=6,%s\n"
+        "dhcp-host=%s,%s,12h\n"
+        "dhcp-authoritative\n"
+        "pid-file=/run/dnsmasq-%s.pid\n"
+        "dhcp-leasefile=/run/dnsmasq-%s.leases\n"
+        % (first, last, host, ",".join(data["dns"]), data["mac"], client,
+           re.sub(r"[^a-z0-9-]", "", name), re.sub(r"[^a-z0-9-]", "", name)),
+        encoding="utf-8")
+    return str(cfg_h), str(cfg_d)
+
+
+def _conf_paths(data):
+    return Path(data["hostapd_conf"]), Path(data["dnsmasq_conf"])
+
+
+def _hostapd_running(data):
+    out = _run(["pgrep", "-af", "hostapd"], 10).stdout
+    return any(str(_conf_paths(data)[0]) in line for line in out.splitlines())
+
+
+def _dnsmasq_running(data):
+    out = _run(["pgrep", "-af", "dnsmasq"], 10).stdout
+    return any(str(_conf_paths(data)[1]) in line for line in out.splitlines())
+
+
+def _ap_up(pid):
+    out = _ns(pid, "/usr/sbin/iw", "dev", "wlan1", "info", timeout=10).stdout
+    return "type AP" in out
+
+
+def _kill_old(data):
+    """Kill all hostapd/dnsmasq instances for this phone's configs (not only a pid file)."""
+    cfg_h, cfg_d = _conf_paths(data)
+    for pat in ("/usr/sbin/hostapd .*" + re.escape(str(cfg_h)),
+                "/usr/sbin/dnsmasq .*" + re.escape(str(cfg_d))):
+        _run(["pkill", "-TERM", "-f", pat], 10)
+    time.sleep(0.4)
+    for pat in ("/usr/sbin/hostapd .*" + re.escape(str(cfg_h)),
+                "/usr/sbin/dnsmasq .*" + re.escape(str(cfg_d))):
+        _run(["pkill", "-KILL", "-f", pat], 10)
+
+
+def _setup(name, data, pid):
+    _kill_old(data)
+    _dsh(name, "cmd wifi set-wifi-enabled disabled", 20)
+    _dsh(name, "for n in /sys/class/net/wlan*; do [ -e \"$n\" ] || continue; "
+               "iw dev \"${n##*/}\" del 2>/dev/null; done", 30)
+    created = _dsh(name, "/data/local/tmp/mac80211_create_radios 2 4660", 30)
+    if created.returncode:
+        raise RuntimeError("mac80211_create_radios: " + created.stderr.strip()[-200:])
+    time.sleep(1)
+    names = sorted(_interfaces(name))
+    if len(names) != 2:
+        raise RuntimeError("expected two hwsim radios, got %r" % names)
+    client, ap = names
+    _dsh(name, "ip link set %s down; ip link set %s name cfwifi0; "
+               "ip link set %s down; ip link set %s name cfwifi1" % (client, client, ap, ap), 30)
+    _dsh(name, "ip link set cfwifi0 name wlan0; ip link set wlan0 address %s; "
+               "ip link set cfwifi1 name wlan1; ip link set wlan1 address %s; "
+               "iw dev wlan1 set type __ap; ip link set wlan0 up; ip link set wlan1 up"
+               % (data["mac"], data["bssid"]), 30)
+    prefix = _prefix(data)
+    _ns(pid, "/usr/sbin/ip", "addr", "add", prefix + "." + str(data["host"]) + "/24", "dev", "wlan1")
+    _ns(pid, "/usr/sbin/ip", "link", "set", "wlan1", "up")
+    _dsh(name, "echo 1 > /proc/sys/net/ipv4/ip_forward; "
+               "iptables -I FORWARD 1 -i wlan0 -o eth0 -j ACCEPT; "
+               "iptables -I FORWARD 1 -i eth0 -o wlan0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; "
+               "iptables -t nat -I POSTROUTING 1 -s %s.0/24 -o eth0 -j MASQUERADE" % prefix, 30)
+    cfg_h, cfg_d = _write_configs(name, data)
+    _ns(pid, "/usr/sbin/hostapd", "-B", cfg_h, "-P", "/tmp/%s-ap.pid" % name, "-f", "/tmp/%s-ap.log" % name,
+        timeout=30)
+    time.sleep(1)
+    _ns(pid, "/usr/sbin/dnsmasq", "--conf-file=" + cfg_d, timeout=30)
+    time.sleep(1)
+    _dsh(name, "cmd wifi set-wifi-enabled enabled; sleep 2; cmd wifi start-scan; sleep 4", 40)
+
+
+def _assert_route(name, pid):
+    """Re-assert the Pasha netd-table hairpin fix (table = ifindex + 1000)."""
+    idx = _dsh(name, "cat /sys/class/net/wlan0/ifindex 2>/dev/null", 10).stdout.strip()
+    if not idx.isdigit():
+        return
+    table = str(int(idx) + 1000)
+    _ns(pid, "/usr/sbin/ip", "route", "add", "10.77.0.0/24", "dev", "eth0", "scope", "link", "table", table)
+    _ns(pid, "/usr/sbin/ip", "route", "replace", "default", "via", "10.77.0.1", "dev", "eth0", "table", table)
+
+
+def ensure(name):
+    """Maintain the virtual Wi-Fi of one phone. Safe to call from panel.maintain()."""
+    if not wanted(name):
+        return False
+    data = identity(name)
+    pid = _pid(name)
+    if not pid or not _booted(name):
+        return False
+    names = _interfaces(name)
+    if (not {"wlan0", "wlan1"} <= names or not _hostapd_running(data)
+            or not _dnsmasq_running(data) or not _ap_up(pid)):
+        _setup(name, data, pid)
+        return True
+    _assert_route(name, pid)
+    st = _dsh(name, "cmd wifi status | head -4", 20).stdout
+    if "Wifi is disabled" in st:
+        _dsh(name, "cmd wifi set-wifi-enabled enabled", 20)
+    elif "Wifi is not connected" in st:
+        _dsh(name, "cmd wifi start-scan", 20)
+    return False
+
+
+def maintain_all():
+    """Run the 5 s wifi guard without blocking the panel's main maintain pass."""
+    for phone in device.phones():
+        if phone["state"] != "running" or not wanted(phone["name"]):
+            continue
+        try:
+            ensure(phone["name"])
+        except Exception as e:   # one broken phone must not stop the loop
+            print("wifi %s: %r" % (phone["name"], e), flush=True)

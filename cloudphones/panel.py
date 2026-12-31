@@ -43,6 +43,7 @@ import proxies
 import screens
 import spoof
 import templates
+import wifi
 import traffic
 import transfer
 import vtouch
@@ -1355,6 +1356,7 @@ if __name__ == "__main__":
     checks.recover()
     threading.Thread(target=forever, args=(start_next, 3), daemon=True).start()
     threading.Thread(target=forever, args=(maintain_all, 30), daemon=True).start()
+    threading.Thread(target=forever, args=(wifi.maintain_all, 5), daemon=True).start()
     threading.Thread(target=forever, args=(load.measure, 20), daemon=True).start()
     threading.Thread(target=forever, args=(api.sweep, 10), daemon=True).start()
     threading.Thread(target=forever, args=(conditions.interrupt, 1), daemon=True).start()

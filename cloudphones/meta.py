@@ -9,7 +9,7 @@ import proxies
 from proxies import UserError
 
 EMPTY = {"group": "", "tags": [], "note": "", "timezone": "", "locale": "", "idle": 0,
-         "by_proxy": False, "geo": False}
+         "by_proxy": False, "geo": False, "wifi": False}
 ZONE = re.compile(r"[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}")
 LOCALE = re.compile(r"[a-z]{2,3}-[A-Z]{2}")
 group_lock = threading.Lock()
@@ -102,6 +102,10 @@ def validated(new):
             if type(new[key]) is not bool:
                 raise UserError("Неверное значение переключателя")
             data[key] = new[key]
+    if "wifi" in new:
+        if type(new["wifi"]) is not bool:
+            raise UserError("Неверное значение переключателя Wi-Fi")
+        data["wifi"] = new["wifi"]
     return data
 
 

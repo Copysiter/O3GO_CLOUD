@@ -105,6 +105,19 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   пропажу hostapd/dnsmasq (проверка `iw info`/pgrep). Конфиги лежат в
   `/etc/cloudphones-wifi1-lab/`. Это уже автовосстановление на стенде,
   но ещё не встроено в `maintain`/образ панели.
+  *Интеграция 31.12 (первый срез):* появился `cloudphones/wifi.py`
+  (`ensure`, `maintain_all`, identity в `state/<phone>/wifi.json`) и
+  отдельный 5-секундный поток `wifi.maintain_all` в `panel.py`.
+  `wifi.ensure` делает то же, что systemd-maintainer: создаёт радио,
+  hostapd/dnsmasq/NAT, проверяет ifindex и пере-утверждает hairpin
+  маршрут. В `meta` добавлен bool `wifi`; у `wifi1-radio` он включён.
+  Код развёрнут в `/opt/o3go_cloud/.runtime` и панель перезапущена;
+  старые systemd-юниты отключены, их host-процессы оставлены живыми.
+  Проверено без systemd: ломали таблицу netd → поток за ≤5 с вернул
+  `default via 10.77.0.1` и сеть снова VALIDATED; убили
+  hostapd/dnsmasq → `wifi.ensure` пересоздал их и сеть вернулась.
+  Пока не сделаны: штатная сборка образа, UI-переключатель и
+  создание нового телефона с этого образа.
 - [~] Сторож: проверять `wi-fi VALIDATED`, `wpa_supplicant` жив, маршрут
   через таблицу порта; перезапускать с backoff; никакого fallback на
   прямой интернет. Blackhole остаётся защитой от утечки.
@@ -295,3 +308,24 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   `nl80211: NEW_KEY`, `kernel reports: key addition failed`, err=-2.
   Значит, дело не в Ubuntu-сборке hostapd 2.10. Откатили на open AP,
   maintainer поднял сеть, DHCP снова отдал 192.168.94.82, ping ок.
+
+### 31.12, 01:17–01:20 — первый код в панели
+
+- Добавил `cloudphones/wifi.py`: персистентная identity
+  (`state/<phone>/wifi.json`, у wifi1 — текущие TP-Link_75DA / ... / 94),
+  `wanted(name)` читает `meta.wifi`, `ensure(name)` выполняет
+  in-container setup + NAT + ifindex-таблицу + scan/enable,
+  `maintain_all()` обходит телефоны. В `panel.py` — 5-секундный
+  daemon-поток; в `meta.py` — поле `wifi: bool`.
+- Сделал бэкапы runtime, развернул три файла в
+  `/opt/o3go_cloud/.runtime`, перезапустил `cloudphones.service`.
+  `tests/fleet_test.py` (20 тестов) и `tests/recovery_test.py` (10) — OK,
+  `tests/docs_test.py` — OK.
+- Отключил/остановил два временных systemd-юнита. Панельный поток
+  проверили: (1) вручную вернули default-маршрут таблицы на локальный
+  AP — в течение 5 с код вернул direct eth0, затем сеть стала
+  VALIDATED; (2) убили hostapd/dnsmasq — `wifi.ensure` заново создал
+  радио/AP/DHCP, клиент получил 192.168.94.82, сеть VALIDATED, ping ок.
+- Пока вне интеграции: производный образ/`image_for`/UI-галка и
+  создание нового Wi-Fi-телефона через панель. Кроме того, meta
+  переключатель есть только на уровне API/файла состояния.
