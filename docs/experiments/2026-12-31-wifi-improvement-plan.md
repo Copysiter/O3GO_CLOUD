@@ -353,3 +353,18 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
 - Ещё не сделано: UI-галка Wi‑Fi, проверка реального запуска нового
   Wi‑Fi-телефона (create был без start/proxy), архивное
   восстановление Wi‑Fi-метаданных.
+
+### 31.12, 01:23 — UI-галка Wi‑Fi
+
+- В минифицированном `index.html` добавлен чекбокс **«Сеть: Wi‑Fi»**
+  в блок создания (рядом с vtouch): состояние формы `wifi`, отправка
+  `wifi` в `POST /api/phones`, включённый только для версий из
+  `server.wifi` (Android 13). В `server` уже отдаётся список `wifi`.
+- В `panel.create` флаг `wifi` уже приходил в `settings`; дальше он
+  сохраняется в `meta.wifi` и выбирает производный образ через
+  `image_for(..., wifi_enabled=True)`. Reset/смена экрана сохраняют
+  Wi‑Fi-образ.
+- Проверено: после копирования index.html в runtime nginx отдаёт
+  страницу со строкой «Сеть: Wi-Fi»; `node --check` встроенного
+  скрипта — OK.
+- `tests/fleet_test.py` и `recovery_test.py` после этого — OK.
