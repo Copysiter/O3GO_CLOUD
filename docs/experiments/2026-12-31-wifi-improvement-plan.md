@@ -327,5 +327,29 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   VALIDATED; (2) убили hostapd/dnsmasq — `wifi.ensure` заново создал
   радио/AP/DHCP, клиент получил 192.168.94.82, сеть VALIDATED, ping ок.
 - Пока вне интеграции: производный образ/`image_for`/UI-галка и
-  создание нового Wi-Fi-телефона через панель. Кроме того, meta
+  создание нового Wi‑Fi-телефона через панель. Кроме того, meta
   переключатель есть только на уровне API/файла состояния.
+
+### 31.12, 01:20–01:22 — Wi‑Fi-образ и create через панель
+
+- В репозиторий добавлены `cloudphones/wifi_assets/` (vendor Wi‑Fi
+  stack 5.5 МБ, RRO, rc, `mac80211_create_radios`, лицензия).
+  `wifi.image(android, google, root)` собирает производный образ от
+  обычного Google/Magisk-базы + Wi‑Fi-слоя, тег:
+  `cloudphones/wifi:13-x86_64-c5df1a18d841` (Android 13).
+  Первая сборка упала на `RUN chmod` — в redroid нет `/bin/sh`;
+  убрали RUN, права `755` взялись из COPY. Повторная сборка успешна,
+  `/vendor/bin/mac80211_create_radios` в образе исполняемый.
+- В `panel.image_for` и `panel.create` добавлен флаг `wifi` (берётся из
+  `meta.wifi`); reset и смена экрана сохраняют Wi‑Fi-образ. В API
+  создания принимается `wifi: true`. В `wifi._setup` добавлено
+  заведение suggestion (`cmd wifi add-suggestion <ssid> open`) и
+  approve — нужно для нового телефона без готового WifiConfigStore.
+- Проверка create-цепочки: `panel.create('wifi4-create-test', …, 13,
+  google=True, root=True, settings={'wifi': True}, start=False)` →
+  порт 5616, container `cp-wifi4-create-test`, image
+  `cloudphones/wifi:13-x86_64-c5df1a18d841`, состояние `created`.
+  Тестовый контейнер удалён через `panel.delete`, три телефона на месте.
+- Ещё не сделано: UI-галка Wi‑Fi, проверка реального запуска нового
+  Wi‑Fi-телефона (create был без start/proxy), архивное
+  восстановление Wi‑Fi-метаданных.

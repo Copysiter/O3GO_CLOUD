@@ -88,6 +88,7 @@ class Forbidden(Exception):
 def server():
     google = [v for v in images.versions() if v in gapps.versions()]
     return {"x86": images.is_x86(), "versions": images.versions(), "google": google,
+            "wifi": list(wifi.versions()),
             "device_profiles": device_profiles.listing(),
             "home": {"next": home.next_color(), "colors": [
                 {"id": key, "hex": rgb, "title": title}
@@ -95,7 +96,9 @@ def server():
             "root": [v for v in images.versions() if v in magisk.VERSIONS]}
 
 
-def image_for(android, google, root):
+def image_for(android, google, root, wifi_enabled=False):
+    if wifi_enabled:
+        return wifi.image(android, google, root)
     if root:
         return magisk.image(android, google)
     return gapps.image(android) if google else images.base(android)
@@ -200,7 +203,7 @@ def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, 
         raise UserError("Доверие сертификатам работает только вместе с Root (Magisk)")
     if log_mode not in traffic.MODES:
         raise UserError("Неизвестный режим журнала соединений")
-    image = image_for(android, google, root)
+    image = image_for(android, google, root, bool(data.get("wifi")))
     with create_lock:
         archives.check_name(name)
         existing = phones()
@@ -275,7 +278,8 @@ def reset(name):
 
 def _reset(name):
     phone = find(name)
-    image = image_for(phone["android"], phone["google"], phone["root"])
+    image = image_for(phone["android"], phone["google"], phone["root"],
+                      bool(meta.read(name).get("wifi")))
     device.ready.discard(name)
     device.addresses.pop(name, None)
     run(["docker", "rm", "-f", f"cp-{name}"])
@@ -297,7 +301,8 @@ def _change_screen(name, view):
     phone = find(name)
     if view == phone["screen"]["id"]:
         return
-    image, on = image_for(phone["android"], phone["google"], phone["root"]), phone["wanted"]
+    image, on = (image_for(phone["android"], phone["google"], phone["root"],
+                           bool(meta.read(name).get("wifi"))), phone["wanted"])
     if phone["state"] == "running":
         turn_off(name)
     device.ready.discard(name)
@@ -1150,6 +1155,8 @@ class Handler(BaseHTTPRequestHandler):
                 chosen["log_mode"] = body["log_mode"]
             if "touch" in body:
                 chosen["touch"] = body["touch"] is True
+            if "wifi" in body:
+                chosen["wifi"] = body["wifi"] is True
             if chosen.get("root") and not self.admin():
                 raise Forbidden()
             if chosen.get("apps"):

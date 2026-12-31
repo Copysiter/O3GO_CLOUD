@@ -12,12 +12,77 @@ deterministic identity from its name.  Only a phone whose meta has
 """
 import hashlib
 import json
+import platform
 import re
+import shutil
+import shlex
 import subprocess
+import tempfile
+import threading
 import time
 from pathlib import Path
 
 import device
+from proxies import UserError, run
+
+
+HERE = Path(__file__).resolve().parent
+ASSETS = HERE / "wifi_assets"
+build_lock = threading.Lock()
+
+
+def versions():
+    """Android versions for which the harvested Wi-Fi vendor stack is known."""
+    return ("13",)
+
+
+def _assets_stamp():
+    h = hashlib.sha256()
+    for path in sorted(ASSETS.rglob("*")):
+        if path.is_file():
+            h.update(str(path.relative_to(ASSETS)).encode("utf-8"))
+            h.update(path.read_bytes())
+    return h.hexdigest()
+
+
+def image(android, google, root):
+    """Build (once) and return a derived Wi-Fi image for the requested phone."""
+    if android not in versions():
+        raise UserError("Wi-Fi-образ доступен для Android: " + ", ".join(versions()))
+    import gapps
+    import images
+    import magisk
+    # Resolve the normal Google/Magisk base first; the Wi-Fi layer goes on top.
+    if root:
+        base = magisk.image(android, google)
+    elif google:
+        base = gapps.image(android)
+    else:
+        base = images.base(android)
+    stamp = hashlib.sha256((base + "|" + _assets_stamp()).encode("utf-8")).hexdigest()[:12]
+    tag = "cloudphones/wifi:%s-%s-%s" % (android, platform.machine(), stamp)
+    with build_lock:
+        if run(["docker", "images", "-q", tag]).strip():
+            return tag
+        work = Path(tempfile.mkdtemp(prefix="wifi-build-"))
+        try:
+            ctx = work / "context"
+            shutil.copytree(ASSETS / "vendor", ctx / "vendor")
+            for name in ("vendor_hals.xml", "wpa_supplicant.rc", "wifi-iface-rro.apk",
+                         "mac80211_create_radios"):
+                shutil.copy2(ASSETS / name, ctx / name)
+            (ctx / "Dockerfile").write_text(
+                "FROM %s\n"
+                "COPY vendor /vendor\n"
+                "COPY vendor_hals.xml /vendor/etc/wifi/vendor_hals/redroid.xml\n"
+                "COPY wpa_supplicant.rc /vendor/etc/init/wpa_supplicant.android.rc\n"
+                "COPY wifi-iface-rro.apk /system/product/overlay/CloudphonesWifiIfaceRRO.apk\n"
+                "COPY mac80211_create_radios /vendor/bin/mac80211_create_radios\n" % base,
+                encoding="utf-8")
+            run(["docker", "build", "-t", tag, str(ctx)], timeout=1800)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    return tag
 
 
 def _identity_path(name):
@@ -167,7 +232,8 @@ def _setup(name, data, pid):
     _dsh(name, "cmd wifi set-wifi-enabled disabled", 20)
     _dsh(name, "for n in /sys/class/net/wlan*; do [ -e \"$n\" ] || continue; "
                "iw dev \"${n##*/}\" del 2>/dev/null; done", 30)
-    created = _dsh(name, "/data/local/tmp/mac80211_create_radios 2 4660", 30)
+    created = _dsh(name, "h=/vendor/bin/mac80211_create_radios; "
+                         "[ -x $h ] || h=/data/local/tmp/mac80211_create_radios; $h 2 4660", 30)
     if created.returncode:
         raise RuntimeError("mac80211_create_radios: " + created.stderr.strip()[-200:])
     time.sleep(1)
@@ -194,6 +260,9 @@ def _setup(name, data, pid):
     time.sleep(1)
     _ns(pid, "/usr/sbin/dnsmasq", "--conf-file=" + cfg_d, timeout=30)
     time.sleep(1)
+    _dsh(name, "cmd wifi add-suggestion %s open; "
+               "cmd wifi network-suggestions-set-user-approved com.android.shell yes"
+               % shlex.quote(data["ssid"]), 20)
     _dsh(name, "cmd wifi set-wifi-enabled enabled; sleep 2; cmd wifi start-scan; sleep 4", 40)
 
 
