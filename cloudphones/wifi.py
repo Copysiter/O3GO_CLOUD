@@ -29,6 +29,8 @@ from proxies import UserError, run
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE / "wifi_assets"
 build_lock = threading.Lock()
+# Bump when the Dockerfile build recipe changes without an asset change.
+IMAGE_RECIPE = "wifi-builder-apex-rssi-v1"
 
 
 def versions():
@@ -59,7 +61,7 @@ def image(android, google, root):
         base = gapps.image(android)
     else:
         base = images.base(android)
-    stamp = hashlib.sha256((base + "|" + _assets_stamp()).encode("utf-8")).hexdigest()[:12]
+    stamp = hashlib.sha256((base + "|" + _assets_stamp() + "|" + IMAGE_RECIPE).encode("utf-8")).hexdigest()[:12]
     tag = "cloudphones/wifi:%s-%s-%s" % (android, platform.machine(), stamp)
     with build_lock:
         if run(["docker", "images", "-q", tag]).strip():
@@ -86,6 +88,8 @@ def image(android, google, root):
                 "COPY cloudphones-wan0.sh /system/etc/cloudphones-wan0.sh\n"
                 "COPY cloudphones-wan0.rc /system/etc/init/cloudphones-wan0.rc\n"
                 "COPY sim/framework.jar /system/framework/framework.jar\n"
+                "COPY sim/framework-wifi.jar /system/apex/com.android.wifi/javalib/framework-wifi.jar\n"
+                "COPY sim/framework-wifi.jar /apex/com.android.wifi/javalib/framework-wifi.jar\n"
                 "COPY sim/zz_redro_profile.rc /system/etc/init/zz_redro_profile.rc\n"
                 "COPY sim/zz_redro_telephony.rc /system/etc/init/zz_redro_telephony.rc\n"
                 "COPY sim/android.hardware.telephony.gsm.xml "
@@ -111,6 +115,19 @@ WIFI_VENDORS = (
     ("d-link", "D-Link_%s", "c8:d3:a3", "fc:ec:da"),
     ("xiaomi", "Xiaomi_%s", "64:cc:2e", "8c:be:be"),
 )
+
+WIFI_FREQUENCY = {1: 2412, 6: 2437, 11: 2462}
+
+# The same small carrier table used by the redro network-profile layer.
+# The country comes from the phone's proxy exit (or TG fallback).
+SIM_CARRIERS = {
+    "tg": (("61501", "Togo Cell"), ("61503", "Moov Togo")),
+    "mx": (("334020", "Telcel"), ("334030", "Movistar"), ("334050", "AT&T")),
+    "in": (("40410", "airtel"), ("40492", "airtel"), ("40445", "airtel"),
+           ("405872", "Jio"), ("405874", "Jio"), ("405861", "Jio"),
+           ("40411", "Vi India"), ("40420", "Vi India"), ("40486", "Vi India")),
+    "us": (("310260", "T-Mobile"), ("310410", "AT&T"), ("311480", "Verizon")),
+}
 
 
 def identity(name):
@@ -141,6 +158,64 @@ def identity(name):
     device.folder(name)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return data
+
+
+def _ensure_radio_fields(name, data):
+    """Complete old state files with deterministic per-phone radio fields."""
+    h = hashlib.sha256(name.encode("utf-8")).hexdigest()
+    changed = False
+    for key, value in (
+            ("frequency", WIFI_FREQUENCY.get(int(data.get("channel", 6)), 2437)),
+            ("rssi", -45 - int(h[16:18], 16) % 25),
+            ("link_speed", 130),
+            ("wifi_standard", 4)):
+        if key not in data:
+            data[key] = value
+            changed = True
+    if changed:
+        _identity_path(name).write_text(json.dumps(data, ensure_ascii=False, indent=2),
+                                        encoding="utf-8")
+    return data
+
+
+def _sim_profile(name, port, by_proxy):
+    h = hashlib.sha256(name.encode("utf-8")).hexdigest()
+    country = "tg"
+    if by_proxy:
+        try:
+            import proxies
+            place = proxies.geo(port)
+            if place and place.get("country"):
+                country = str(place["country"]).lower()
+        except Exception:
+            pass
+    carriers = SIM_CARRIERS.get(country) or SIM_CARRIERS["tg"]
+    if country not in SIM_CARRIERS:
+        country = "tg"
+    numeric, operator = carriers[int(h[16:18], 16) % len(carriers)]
+    return {"country": country, "numeric": numeric, "name": operator, "net_type": 13}
+
+
+def boot_args(name, port, by_proxy=False):
+    """Kernel boot properties that seed per-phone SIM and WifiInfo patches."""
+    data = _ensure_radio_fields(name, identity(name))
+    sim = _sim_profile(name, port, by_proxy)
+    # Android boot args are whitespace-separated.  A non-breaking space keeps
+    # operator names such as "Moov Togo" as one argument and renders the same.
+    operator = sim["name"].replace(" ", "\u00a0")
+    return [
+        "androidboot.cloudphone_tel_country=%s" % sim["country"],
+        "androidboot.cloudphone_tel_name=%s" % operator,
+        "androidboot.cloudphone_tel_net_type=%d" % sim["net_type"],
+        "androidboot.cloudphone_tel_numeric=%s" % sim["numeric"],
+        "androidboot.cloudphone_wifi_ssid=%s" % data["ssid"],
+        "androidboot.cloudphone_wifi_bssid=%s" % data["bssid"],
+        "androidboot.cloudphone_wifi_mac=%s" % data["mac"],
+        "androidboot.cloudphone_wifi_rssi=%d" % data["rssi"],
+        "androidboot.cloudphone_wifi_freq=%d" % data["frequency"],
+        "androidboot.cloudphone_wifi_speed=%d" % data["link_speed"],
+        "androidboot.cloudphone_wifi_std=%d" % data["wifi_standard"],
+    ]
 
 
 def wanted(name):

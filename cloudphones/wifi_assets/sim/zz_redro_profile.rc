@@ -1,5 +1,12 @@
 on early-init
-    setprop ro.redro.tel.country tg
-    setprop ro.redro.tel.name "Moov Togo"
-    setprop ro.redro.tel.net_type 13
-    setprop ro.redro.tel.numeric 61503
+    setprop ro.redro.tel.country "${ro.boot.cloudphone_tel_country}"
+    setprop ro.redro.tel.name "${ro.boot.cloudphone_tel_name}"
+    setprop ro.redro.tel.net_type "${ro.boot.cloudphone_tel_net_type}"
+    setprop ro.redro.tel.numeric "${ro.boot.cloudphone_tel_numeric}"
+    setprop ro.redro.wifi.ssid "${ro.boot.cloudphone_wifi_ssid}"
+    setprop ro.redro.wifi.bssid "${ro.boot.cloudphone_wifi_bssid}"
+    setprop ro.redro.wifi.mac "${ro.boot.cloudphone_wifi_mac}"
+    setprop ro.redro.wifi.rssi "${ro.boot.cloudphone_wifi_rssi}"
+    setprop ro.redro.wifi.freq "${ro.boot.cloudphone_wifi_freq}"
+    setprop ro.redro.wifi.speed "${ro.boot.cloudphone_wifi_speed}"
+    setprop ro.redro.wifi.std "${ro.boot.cloudphone_wifi_std}"

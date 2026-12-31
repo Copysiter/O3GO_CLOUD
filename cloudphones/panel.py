@@ -104,12 +104,18 @@ def image_for(android, google, root, wifi_enabled=False):
     return gapps.image(android) if google else images.base(android)
 
 
-def launch(name, port, android, google, root, certs, image, view, *, background=None, start=True, profile=None):
+def launch(name, port, android, google, root, certs, image, view, *, background=None, start=True,
+           profile=None, wifi_by_proxy=None):
     _, _, width, height, dpi, *_ = screens.get(view)
     if profile is None and not (device.folder(name) / "device.json").exists():
         profile = None
     elif profile is None:
         profile = device_profiles.load(name)
+    wifi_args = []
+    if image.startswith("cloudphones/wifi:"):
+        if wifi_by_proxy is None:
+            wifi_by_proxy = bool(meta.read(name).get("by_proxy"))
+        wifi_args = wifi.boot_args(name, port, bool(wifi_by_proxy))
     (device.DATA / name).mkdir(parents=True, exist_ok=True)
     # Only created here: the queue below starts phones one by one, also after a server reboot.
     run(["docker", "create", "--privileged", "--name", f"cp-{name}",
@@ -127,6 +133,7 @@ def launch(name, port, android, google, root, certs, image, view, *, background=
          *(["androidboot.redroid_gpu_mode=guest"] if images.is_x86() else []),
          "androidboot.redroid_fps=30",
          *device_profiles.boot_props(profile),
+         *wifi_args,
          # Without this, phones with Google services may stay on a blank screen.
          *(["ro.setupwizard.mode=DISABLED"] if google else [])], timeout=900)
     if background:
@@ -234,7 +241,7 @@ def create(name, proxy, android, google, root, certs=False, view=screens.BASIC, 
                 (device.folder(name) / "touch").write_text(str(int(port)))
             traffic.set_mode(name, log_mode, live=False)
             launch(name, port, android, google, root, certs, image, view, background=background,
-                   start=start, profile=profile)
+                   start=start, profile=profile, wifi_by_proxy=bool(data.get("by_proxy", False)))
         except Exception:
             if not any(p["name"] == name for p in phones()):
                 proxies.clear(port)

@@ -1,11 +1,11 @@
 on property:sys.boot_completed=1
     setprop gsm.sim.state READY
     setprop gsm.current.phone-type 1
-    setprop gsm.sim.operator.numeric 61503
-    setprop gsm.sim.operator.alpha "Moov Togo"
-    setprop gsm.sim.operator.iso-country tg
-    setprop gsm.operator.numeric 61503
-    setprop gsm.operator.alpha "Moov Togo"
-    setprop gsm.operator.iso-country tg
+    setprop gsm.sim.operator.numeric "${ro.boot.cloudphone_tel_numeric}"
+    setprop gsm.sim.operator.alpha "${ro.boot.cloudphone_tel_name}"
+    setprop gsm.sim.operator.iso-country "${ro.boot.cloudphone_tel_country}"
+    setprop gsm.operator.numeric "${ro.boot.cloudphone_tel_numeric}"
+    setprop gsm.operator.alpha "${ro.boot.cloudphone_tel_name}"
+    setprop gsm.operator.iso-country "${ro.boot.cloudphone_tel_country}"
     setprop gsm.operator.isroaming false
     setprop gsm.network.type LTE

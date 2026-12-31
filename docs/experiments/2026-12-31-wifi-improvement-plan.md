@@ -586,3 +586,39 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   `wifi5-e2e` (5616) переключён на этот же образ через переключатель
   сети: `TP-Link_070D` снова connected, SIM status показывает Moov
   Togo. `wifi6-wan0` остался на прежнем f6a-образе без SIM.
+
+### 31.12, 15:25–15:35 — SIM UI полностью включён; SIM/RSSI per-phone
+
+- Нашёл причину, почему верхняя строка SIMs оставалась серой: при
+  patch-скрипте имена `getDefault*SubscriptionId` получили regex-
+  экранирование `\(\)` и smali-сборка после этого стала падать, а в
+  образ попадал старый `framework.jar` (getActive уже был, а
+  getAvailable/isDataCapable — ещё нет). Имена исправлены, smali
+  собирается, в образ попал полный патч. После этого:
+  **Network & internet → Calls & SMS = оператор**, строка **SIMs
+  доступна**, «Tap to activate …». SIM status в About phone тоже
+  работает. Нажатие SIMs/активации открывает диалог, но «Switch»
+  зависает на «Switching to  for calls and messages…»: fake
+  subscription живёт только на клиентской стороне, системный
+  telephony-сервис про него не знает. Это следующий известный предел.
+- Per-phone SIM/сеть теперь через **boot args**: `wifi.boot_args(name,
+  port, by_proxy)` отдаёт `androidboot.cloudphone_tel_*` и
+  `cloudphone_wifi_*`; `panel.launch` добавляет их wifi-образу.
+  `zz_redro_profile.rc` читает их через `${ro.boot…}` → `ro.redro.*`;
+  `zz_redro_telephony.rc` через тот же expansion заполняет `gsm.*`.
+  Страна берётся из geo прокси (`proxies.geo`): `wifi5-e2e`
+  (MX) получил **Telcel 334020**, `wifi7-sim` (TG) — **Togo Cell
+  61501** (имена с NBSP, чтобы пробел не ломал boot args). Есть
+  таблица TG/MX/IN/US, неизвестная страна → TG. У старых state-файлов
+  `rssi/frequency/link_speed/wifi_standard` добавляются в `wifi.json`.
+- `framework-wifi.jar` с WIFI_PATCHES добавлен в образ не в
+  `/system/framework`, а в реально загружаемый bootclasspath
+  `/system/apex/com.android.wifi/javalib/framework-wifi.jar` и
+  `/apex/...` (первый путь — APEX). Boot args теперь задают
+  `ro.redro.wifi.ssid/bssid/mac/rssi/freq/speed/std`. App-UID
+  `profileprobe` после этого видит `wifi_rssi_app = -50` вместо
+  hwsim −20 (проверка SSID через profileprobe невозможна: он не
+  просит location permission; `wifi_rssi_app` этим патчем меняется).
+- Образ с полным SIM/RSSI: `cloudphones/wifi:13-x86_64-d10089ec52b8`.
+  `wifi7-sim` и `wifi5-e2e` переключены на него; Wi‑Fi подключён
+  (`Xiaomi_AB2C` / `TP-Link_070D`). `wifi6-wan0` остался на f6a-образе.
