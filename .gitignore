@@ -33,3 +33,16 @@ __pycache__/
 /.signing/
 # Local registry of test accounts and their credentials — never commit.
 /private/
+
+# macOS metadata and Python caches (never commit or deploy)
+.DS_Store
+._*
+.AppleDouble/
+.LSOverride
+.fseventsd/
+.Spotlight-V100/
+.Trashes/
+.TemporaryItems/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

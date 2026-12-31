@@ -21,7 +21,27 @@ fi
 install -d -m 700 "$APP"
 install -m 644 "$HERE/host_health.py" "$APP/host_health.py"
 echo 'options binder_linux devices=binder,hwbinder,vndbinder' > /etc/modprobe.d/cloudphones.conf
-echo binder_linux > /etc/modules-load.d/cloudphones.conf
+# The Wi-Fi layer creates mac80211_hwsim radios inside each container and
+# uses legacy iptables inside the container netns.  The tables are kernel
+# modules; without them netd cannot finish booting a newly created phone.
+cat > /etc/modules-load.d/cloudphones.conf <<'EOF'
+binder_linux
+mac80211_hwsim
+iptable_filter
+iptable_nat
+iptable_mangle
+iptable_raw
+iptable_security
+ip6table_filter
+ip6table_nat
+ip6table_mangle
+ip6table_raw
+ip6table_security
+EOF
+systemctl restart systemd-modules-load.service 2>/dev/null || true
+# hostapd/dnsmasq are started per phone in the container netns by wifi.py;
+# their package default daemons must not run on the host.
+systemctl disable --now dnsmasq.service hostapd.service 2>/dev/null || true
 # Ubuntu 24.04 exposes binder through binderfs. The devices= module option
 # alone does not create /dev/binder on this kernel.
 cat > /etc/systemd/system/dev-binderfs.mount <<'EOF'

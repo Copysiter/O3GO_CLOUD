@@ -27,10 +27,10 @@ fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 export DEBIAN_FRONTEND=noninteractive
 if [ "${1:-}" = --existing-docker ]; then
-  apt-get install -y --no-install-recommends --no-remove --no-upgrade adb python3 python3-pil python3-boto3 zstd acl tar iptables curl iproute2 xz-utils tcpdump
+  apt-get install -y --no-install-recommends --no-remove --no-upgrade adb python3 python3-pil python3-boto3 zstd acl tar iptables curl iproute2 xz-utils tcpdump hostapd dnsmasq iw
 else
   apt-get update -q
-  apt-get install -y -q docker.io adb python3 python3-pil python3-boto3 zstd acl tar iptables curl iproute2 xz-utils tcpdump
+  apt-get install -y -q docker.io adb python3 python3-pil python3-boto3 zstd acl tar iptables curl iproute2 xz-utils tcpdump hostapd dnsmasq iw
   systemctl enable --now docker
 fi
 
@@ -39,6 +39,8 @@ modprobe tun >/dev/null 2>&1 || true
 [ -c /dev/net/tun ] || echo "No /dev/net/tun: deep PCAPdroid mode will not start" >&2
 
 install -d -m 700 "$APP" "$APP"/data
+rm -rf "$APP/wifi_assets"
+cp -a "$HERE/wifi_assets" "$APP/wifi_assets"
 install -m 644 "$HERE"/*.py "$HERE/magisk.rc" "$HERE/index.html" "$HERE/flags.zip" "$HERE/home.apk" "$APP"/
 install -m 755 "$HERE/resetprop" "$APP/resetprop"
 install -d -m 755 "$APP/vtouch"

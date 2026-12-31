@@ -462,3 +462,27 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   `192.168.230.0/24`, клиент `.230.82`), `WIFI VALIDATED`, ping
   8.8.8.8 проходит. `wifi5-e2e` оставлен запущенным как живой пример;
   три исходных wifi-телефона не трогались.
+
+### 31.12, 13:40 — переносимость и чистка репозитория
+
+- Очищены все рабочие macOS/Python-файлы (57 путей): `.DS_Store`,
+  AppleDouble `._*`, `__pycache__`/`.pyc`, `.ruff_cache`. В `.gitignore`
+  добавлены `._*`, `.AppleDouble/`, `.LSOverride`, `.fseventsd/`,
+  `.Spotlight-V100/`, `.Trashes/`, `.TemporaryItems/`, `.pytest_cache/`,
+  `.mypy_cache/`, `.ruff_cache/`. Отслеживаемых таких файлов не было.
+- Для установки с нуля: `cloudphones/setup.sh` теперь ставит
+  `hostapd dnsmasq iw` и копирует `cloudphones/wifi_assets` в runtime;
+  `host-setup.sh` пишет в `/etc/modules-load.d/cloudphones.conf`
+  `mac80211_hwsim` и все `iptable_*`/`ip6table_*` таблицы (без них
+  новый телефон не загружался), а также выключает пакетные
+  `hostapd.service`/`dnsmasq.service` — рабочие экземпляры запускает
+  `wifi.ensure` в netns контейнера.
+- На чистом сервере после `setup.sh` весь нужный Wi‑Fi-код и ассеты
+  берутся из репозитория (panel/wifi.py, index.html, wifi_assets), а
+  не из ручных `/usr/local/sbin`-скриптов и `/etc/cloudphones-wifi1-lab`.
+  Фактический прогон `setup.sh` на чистой машине не делался.
+- Ещё портируемость ограничивает: идентичность wifi1/старые
+  `/etc/cloudphones-wifi1-lab/*.conf` — это dev-состояние, в новый
+  репозиторий оно не входит (новые телефоны создают конфиги сами).
+  Архив/восстановление wifi-метаданных не проверено; WPA2 и скрытие
+  интерфейсов остаются нерешёнными.
