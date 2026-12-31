@@ -1,0 +1,5 @@
+on early-init
+    setprop ro.redro.tel.country tg
+    setprop ro.redro.tel.name "Moov Togo"
+    setprop ro.redro.tel.net_type 13
+    setprop ro.redro.tel.numeric 61503

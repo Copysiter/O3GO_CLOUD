@@ -517,9 +517,9 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   После ревёрта к рабочему `framework.before-gate-test.jar` wifi1
   снова VALIDATED, ping ок. Экспериментальные JAR остались только в
   `/data/local/tmp` wifi1, штатный образ и setup.sh их не получали.
-- Итог: SIM в Android Settings UI пока НЕ видна; есть только app-UID
-  хуки. Нужен более полный fake subscription/telephony слой или
-  отдельный SIM-индикатор в UI панели.
+- Промежуточный итог на тот момент: SIM в Android Settings UI не
+  видна, есть только app-UID хуки. Позже (см. 12:00–12:03) удалось
+  показать SIM status в About phone; верхний список SIMs пока серый.
 
 ### 31.12, 14:35–14:46 — перенос функций Паши: wan0, переключатель сети, вендоры
 
@@ -555,3 +555,34 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   снова подключён.
 - Ещё не перенесено из решения Паши: in-container init/сторож (сейчас
   host-поток панели) и замер RAM/CPU. SIM после этого не трогали.
+
+### 31.12, 12:00–12:03 — SIM в UI и общий образ
+
+- Нашёл реальную причину, почему `Network & internet` не видел SIM:
+  `MobileNetworkSummaryController.isAvailable()` требует
+  `isSimHardwareVisible` (bool `config_show_sim_info` = true),
+  `!Utils.isWifiOnly()` (`TelephonyManager.isDataCapable()`) и admin.
+  В redro telephony-хуках не было `isDataCapable/isVoiceCapable`.
+  Добавил их, а также fake `SubscriptionManager`: active и
+  available-списки возвращают один `SubscriptionInfo` (subId 1,
+  Moov Togo), default subId = 1, isActiveSubscriptionId = true,
+  getDisplayName/getCarrierName = Moov Togo; ServiceState.getState и
+  getDataRegistrationState = 0, TelephonyManager.getServiceState —
+  новый ServiceState. Gate разрешён для uid 1000 (Settings).
+- **SIM стала видна в Android UI:** Settings → About phone → Device
+  details → **SIM status — Moov Togo** (проверено на wifi1-radio,
+  wifi7-sim и wifi5-e2e; на wifi5 язык испанский: «Estado de SIM —
+  Moov Togo»). Верхняя строка Network & internet → SIMs пока ещё
+  серая/недоступна (isAvailable всё ещё false), но SIM status и
+  оператор там видны.
+- SIM-файлы теперь в `cloudphones/wifi_assets/sim`: пропатченный
+  `framework.jar`, `zz_redro_profile.rc` (tel.*), telephony rc и
+  vendor permission XML. `wifi.image` копирует их в `/system` и
+  `/vendor`; это уже **общий образ**, не ручной патч wifi1.
+  Собран образ `cloudphones/wifi:13-x86_64-5915cbe6b6e5`.
+- Проверки на новом `wifi7-sim` (5618): boot=1, `wan0` + `wlan0` +
+  `wlan1`, SIM props `telephony feature`, `Moov Togo/61503`,
+  `gsm.sim.state READY`; Wi‑Fi `Xiaomi_AB2C`, VALIDATED, ping 8.8.8.8.
+  `wifi5-e2e` (5616) переключён на этот же образ через переключатель
+  сети: `TP-Link_070D` снова connected, SIM status показывает Moov
+  Togo. `wifi6-wan0` остался на прежнем f6a-образе без SIM.

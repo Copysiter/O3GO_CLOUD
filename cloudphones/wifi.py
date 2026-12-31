@@ -71,6 +71,8 @@ def image(android, google, root):
             # are metadata, not Android files, and must never enter the image.
             shutil.copytree(ASSETS / "vendor", ctx / "vendor",
                             ignore=shutil.ignore_patterns("._*", ".DS_Store"))
+            shutil.copytree(ASSETS / "sim", ctx / "sim",
+                            ignore=shutil.ignore_patterns("._*", ".DS_Store"))
             for name in ("vendor_hals.xml", "wpa_supplicant.rc", "wifi-iface-rro.apk",
                          "mac80211_create_radios", "cloudphones-wan0.sh", "cloudphones-wan0.rc"):
                 shutil.copy2(ASSETS / name, ctx / name)
@@ -82,7 +84,12 @@ def image(android, google, root):
                 "COPY wifi-iface-rro.apk /system/product/overlay/CloudphonesWifiIfaceRRO.apk\n"
                 "COPY mac80211_create_radios /vendor/bin/mac80211_create_radios\n"
                 "COPY cloudphones-wan0.sh /system/etc/cloudphones-wan0.sh\n"
-                "COPY cloudphones-wan0.rc /system/etc/init/cloudphones-wan0.rc\n" % base,
+                "COPY cloudphones-wan0.rc /system/etc/init/cloudphones-wan0.rc\n"
+                "COPY sim/framework.jar /system/framework/framework.jar\n"
+                "COPY sim/zz_redro_profile.rc /system/etc/init/zz_redro_profile.rc\n"
+                "COPY sim/zz_redro_telephony.rc /system/etc/init/zz_redro_telephony.rc\n"
+                "COPY sim/android.hardware.telephony.gsm.xml "
+                "/vendor/etc/permissions/android.hardware.telephony.gsm.xml\n" % base,
                 encoding="utf-8")
             run(["docker", "build", "-t", tag, str(ctx)], timeout=1800)
         finally:
