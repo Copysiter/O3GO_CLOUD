@@ -27,6 +27,7 @@ echo 'options binder_linux devices=binder,hwbinder,vndbinder' > /etc/modprobe.d/
 cat > /etc/modules-load.d/cloudphones.conf <<'EOF'
 binder_linux
 mac80211_hwsim
+ccm
 iptable_filter
 iptable_nat
 iptable_mangle

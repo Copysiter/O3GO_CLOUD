@@ -702,3 +702,14 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   (3) смотреть `dmesg`/trace mac80211 вокруг `NL80211_CMD_NEW_KEY`;
   (4) попробовать hostapd 2.11/main или WPA3, если минимальный конфиг
   всё равно падает.
+
+### WPA2 — итог 31.12
+
+Все четыре проверки выполнены. Минимальный конфиг, host-радио,
+hostapd 2.11 и WPA3 давали ту же ошибку. Ftrace показал
+`ieee80211_key_alloc → crypto_alloc_aead → ret=-2`; в `/proc/crypto`
+не было `ccm(aes)`. После `modprobe ccm` тот же WPA2-конфиг сразу
+поднял AP и WPA2-подключение. `ccm` теперь в
+`/etc/modules-load.d/cloudphones.conf` и `host-setup.sh`; конфиг и
+`add-suggestion` в `wifi.py` переведены на WPA2. Подробности и цифры
+аудита — в [новом телефоне и WPA2](2026-12-31-new-main-wpa2.md).

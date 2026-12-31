@@ -136,6 +136,10 @@ def identity(name):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(data, dict) and data.get("ssid"):
+            if not data.get("wpa_passphrase"):
+                data["wpa_passphrase"] = _wpa2_passphrase(name)
+                path.write_text(json.dumps(data, ensure_ascii=False, indent=2),
+                                encoding="utf-8")
             return data
     except (OSError, ValueError):
         pass
@@ -154,10 +158,16 @@ def identity(name):
         "dns": ["8.8.8.8", "1.1.1.1"],
         "hostapd_conf": "/etc/cloudphones-wifi-lab/%s.hostapd.conf" % name,
         "dnsmasq_conf": "/etc/cloudphones-wifi-lab/%s.dnsmasq.conf" % name,
+        "wpa_passphrase": _wpa2_passphrase(name),
     }
     device.folder(name)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return data
+
+
+def _wpa2_passphrase(name):
+    """Stable per-phone 16-character WPA2-PSK passphrase; never printed."""
+    return hashlib.sha256(("cloudphones-wifi-wpa2:" + name).encode("utf-8")).hexdigest()[:16]
 
 
 def _ensure_radio_fields(name, data):
@@ -283,13 +293,16 @@ def _write_configs(name, data):
         "interface=wlan1\n"
         "driver=nl80211\n"
         "ssid=%s\n"
-        "bssid=%s\n"
         "hw_mode=g\n"
         "channel=%d\n"
-        "country_code=US\n"
         "ieee80211n=1\n"
         "wmm_enabled=1\n"
-        "auth_algs=1\n" % (data["ssid"], data["bssid"], int(data["channel"])),
+        "auth_algs=1\n"
+        "wpa=2\n"
+        "wpa_passphrase=%s\n"
+        "wpa_key_mgmt=WPA-PSK\n"
+        "rsn_pairwise=CCMP\n"
+        % (data["ssid"], int(data["channel"]), data["wpa_passphrase"]),
         encoding="utf-8")
     cfg_d.write_text(
         "interface=wlan1\n"
@@ -414,9 +427,9 @@ def _ensure_nat(name, data):
 
 
 def _suggest(name, data):
-    _dsh(name, "cmd wifi add-suggestion %s open; "
+    _dsh(name, "cmd wifi add-suggestion %s wpa2 %s; "
                "cmd wifi network-suggestions-set-user-approved com.android.shell yes"
-               % shlex.quote(data["ssid"]), 20)
+               % (shlex.quote(data["ssid"]), shlex.quote(data["wpa_passphrase"])), 20)
 
 
 def ensure(name):
