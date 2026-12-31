@@ -31,6 +31,12 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   дал `nl80211: kernel reports: key addition failed` / Interface
   initialization failed. Вернули open-конфиг, соединение восстановлено.
   Пока не решено.
+  *Проверено ещё раз 31.12:* запустили Android-овский
+  `/vendor/bin/hw/hostapd` 2.11-devel-13 из `wifi1` (не Ubuntu hostapd
+  2.10) с `-dd -B -P ...` **до** пути конфига — тот же
+  `nl80211: NEW_KEY`, `kernel reports: key addition failed`,
+  `set_key failed; err=-2`. Значит, это не особенность Ubuntu-сборки
+  hostapd. После теста восстановили open AP через maintainer.
 - [x] **SIM/сотовый слой.** Добавить `TelephonyManager`-хуки (как в
   `wifi3-hooks`): feature-флаги, оператор страны прокси (для TG —
   Togo Cell `61501`), `sim_state=READY`, LTE. Не подменять сам Wi-Fi —
@@ -277,3 +283,15 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   wifi3 1.158 GiB; это общий RSS контейнеров (не PSS), сравнение с
   Ethernet-базой не делалось. CPU: wifi1 2.6% (момент перестройки),
   остальные ~0.04%.
+
+### 31.12, 01:15 — Android hostapd 2.11
+
+- Проверили альтернативный драйверный путь из статьи Паши:
+  `/vendor/bin/hw/hostapd` (Android 13, v2.11-devel-13) внутри
+  контейнера. У него bionic getopt, поэтому все опции надо ставить до
+  конфига (`hostapd -dd -B -P ... /data/local/tmp/wpa.conf`); сначала
+  получилось, что `-P` принят за второй конфиг.
+- После правильного порядка — та же ошибка GTK:
+  `nl80211: NEW_KEY`, `kernel reports: key addition failed`, err=-2.
+  Значит, дело не в Ubuntu-сборке hostapd 2.10. Откатили на open AP,
+  maintainer поднял сеть, DHCP снова отдал 192.168.94.82, ping ок.
