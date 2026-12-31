@@ -388,3 +388,22 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
 - Следующий шаг: повторить запуск нового Wi‑Fi-телефона в менее
   загруженный момент или сравнить его EGL-лог с работающим wifi1;
   настоящий e2e нового телефона пока НЕ подтверждён.
+
+### 31.12, 01:33–01:37 — разгадка части boot-проблемы: модули iptables
+
+- Повторный запуск `wifi5-e2e` с ожиданием до 10 минут показал, что
+  дело не только в EGL: у нового телефона `netd` падал на
+  `iptables-restore: unable to initialize table 'filter'` (v4), затем
+  `mangle`, затем `ip6tables-restore`. На хосте не были загружены
+  `iptable_filter/nat/mangle/raw/security` и соответствующие `ip6table_*`.
+  После `modprobe` всех десяти таблиц ошибки iptables исчезли.
+  Загрузка закреплена: `/etc/modules-load.d/cloudphones-netfilter.conf`.
+- Но `SurfaceFlinger` всё равно падал в `EGL_Initialize`, до
+  `sys.boot_completed` не дошло; после ещё одного рестарта ошибка
+  сохранялась. `wifi5-e2e` удалён, wifi1 остался VALIDATED.
+- Побочно: после ручного `modprobe` таблицы в netns wifi1 оказались
+  пустыми (NAT/FORWARD пропали), хотя интернет продолжал работать за
+  счёт source selection eth0. Добавил в `wifi.ensure` идемпотентный
+  `_ensure_nat`: после рестарта панели правила FORWARD/NAT
+  восстановились (`iptables -S` снова показывает два FORWARD и
+  MASQUERADE 192.168.94.0/24), ping ок.

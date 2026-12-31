@@ -276,6 +276,18 @@ def _assert_route(name, pid):
     _ns(pid, "/usr/sbin/ip", "route", "replace", "default", "via", "10.77.0.1", "dev", "eth0", "table", table)
 
 
+def _ensure_nat(name, data):
+    """Restore forwarding/NAT after kernel table modules were (re)loaded."""
+    prefix = _prefix(data)
+    _dsh(name,
+         "iptables -C FORWARD -i wlan0 -o eth0 -j ACCEPT 2>/dev/null || "
+         "iptables -I FORWARD 1 -i wlan0 -o eth0 -j ACCEPT; "
+         "iptables -C FORWARD -i eth0 -o wlan0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || "
+         "iptables -I FORWARD 1 -i eth0 -o wlan0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; "
+         "iptables -t nat -C POSTROUTING -s %s.0/24 -o eth0 -j MASQUERADE 2>/dev/null || "
+         "iptables -t nat -I POSTROUTING 1 -s %s.0/24 -o eth0 -j MASQUERADE" % (prefix, prefix), 30)
+
+
 def ensure(name):
     """Maintain the virtual Wi-Fi of one phone. Safe to call from panel.maintain()."""
     if not wanted(name):
@@ -290,6 +302,7 @@ def ensure(name):
         _setup(name, data, pid)
         return True
     _assert_route(name, pid)
+    _ensure_nat(name, data)
     st = _dsh(name, "cmd wifi status | head -4", 20).stdout
     if "Wifi is disabled" in st:
         _dsh(name, "cmd wifi set-wifi-enabled enabled", 20)
