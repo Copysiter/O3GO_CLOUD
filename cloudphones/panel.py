@@ -295,27 +295,43 @@ def change_screen(name, view):
         _change_screen(name, view)
 
 
-def _change_screen(name, view):
-    """The size is fixed when a container is made, so it is made anew around the same data."""
-    screens.get(view)
+def _recreate(name, image, view):
+    """Replace a container around the same /data (no data loss)."""
     phone = find(name)
-    if view == phone["screen"]["id"]:
-        return
-    image, on = (image_for(phone["android"], phone["google"], phone["root"],
-                           bool(meta.read(name).get("wifi"))), phone["wanted"])
+    on = phone["wanted"]
     if phone["state"] == "running":
         turn_off(name)
     device.ready.discard(name)
     device.addresses.pop(name, None)
     run(["docker", "rename", f"cp-{name}", f"old-{name}"])   # kept until the new one exists
     try:
-        launch(name, phone["port"], phone["android"], phone["google"], phone["root"], phone["certs"], image, view, start=on)
+        launch(name, phone["port"], phone["android"], phone["google"], phone["root"], phone["certs"],
+               image, view, start=on)
     except BaseException:
         run(["docker", "rename", f"old-{name}", f"cp-{name}"])
         if on:
             turn_on(name)
         raise
     run(["docker", "rm", "-f", f"old-{name}"])
+
+
+def _change_screen(name, view):
+    """The size is fixed when a container is made, so it is made anew around the same data."""
+    screens.get(view)
+    phone = find(name)
+    if view == phone["screen"]["id"]:
+        return
+    image = image_for(phone["android"], phone["google"], phone["root"],
+                      bool(meta.read(name).get("wifi")))
+    _recreate(name, image, view)
+
+
+def _switch_network(name):
+    """Recreate after meta.wifi changed: Ethernet image <-> Wi-Fi image, keeping /data."""
+    phone = find(name)
+    image = image_for(phone["android"], phone["google"], phone["root"],
+                      bool(meta.read(name).get("wifi")))
+    _recreate(name, image, phone["screen"]["id"])
 
 
 def rest(name):
@@ -619,6 +635,7 @@ def log_archive(name):
 
 def save_settings(name, body):
     phone = find(name)
+    wifi_before = bool(meta.read(name).get("wifi"))
     if "add_tag" in body:
         body = dict(body, tags=list(dict.fromkeys(meta.read(name)["tags"] + [str(body["add_tag"])])))
     changes = meta.validated(body)
@@ -645,6 +662,8 @@ def save_settings(name, body):
             else:
                 proxies.clear(phone["port"])
         meta.change(name, changes)
+        if "wifi" in changes and bool(changes["wifi"]) != wifi_before:
+            _switch_network(name)
         if "background" in body:
             home.change(name, body["background"])
     if "log_mode" in body:

@@ -56,7 +56,9 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   `NetworkInterface.getNetworkInterfaces()` / `getifaddrs()` всё ещё видят
   `wan0`. Проверить и закрыть: отдельный namespace/фильтр app-UID интерфейсов.
   *Проверка 31.12:* app-UID видит `["wlan1","eth0","wlan0","lo"]` (в т.ч.
-  AP-интерфейс `wlan1`). Пара `eth0→wan0` не делалась.
+  AP-интерфейс `wlan1`). Пара `eth0→wan0` не делалась на тот момент;
+  позже перенесена (см. журнал 14:35–14:46), но `wan0`/`wlan1` всё ещё
+  видны app UID, поэтому пункт не закрыт.
   Пытались отфильтровать app-UID в `java.net.NetworkInterface.getAll()`
   внутри `core-oj.jar` (оставлять только `wlan0`/`lo`), но патч не
   загрузился: в `/system/framework/x86_64/boot.art` лежит старая
@@ -518,3 +520,38 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
 - Итог: SIM в Android Settings UI пока НЕ видна; есть только app-UID
   хуки. Нужен более полный fake subscription/telephony слой или
   отдельный SIM-индикатор в UI панели.
+
+### 31.12, 14:35–14:46 — перенос функций Паши: wan0, переключатель сети, вендоры
+
+- **`eth0→wan0`.** В `wifi_assets` добавлены `cloudphones-wan0.rc` и
+  `cloudphones-wan0.sh`: init-service в `early-boot` переименовывает
+  Docker-интерфейс до netd. Образ собирает их из `wifi.image`.
+  `wifi.py` получил `_uplink(name)` и все NAT/route-правила теперь
+  используют `wan0` (fallback `eth0` для старых образов). На новом
+  телефоне `wifi6-wan0`: `ls /sys/class/net` = `lo wan0 wlan0 wlan1`;
+  `eth0` исчез; `wan0` имеет 10.77.0.26, ping 8.8.8.8 ок, VALIDATED.
+  Полное скрытие `wan0`/`wlan1` от app UID **не сделано**.
+- **Вендорная идентичность.** `identity(name)` выбирает из 6 реальных
+  семейств (TP-Link, Netgear, ASUS, Keenetic, D-Link, Xiaomi) по хешу;
+  выбираются OUI роутера и клиента. `wifi6-wan0` получил
+  ASUS_7652 / 2c:4d:54:cb:d4:13 / 04:d4:c4:b6:a9:14, канал 1,
+  подсеть 192.168.253.0/24. Старые state-файлы не перегенерируются.
+- **Переключатель сети для существующего телефона.** Добавлены
+  `_recreate()` (без стирания /data), `_switch_network()` и ветка
+  `save_settings`, которая при изменении `meta.wifi` пересоздаёт
+  контейнер. В UI настроек существующего телефона появился чекбокс
+  «Сеть: Wi-Fi»; `wifi` добавлен в payload сохранения. Проверено на
+  `wifi6-wan0`: wifi=false → образ `cloudphones/magisk:...`, `eth0`,
+  boot=1; wifi=true → образ `cloudphones/wifi:...f6a8679467b5`, `wan0`,
+  boot=1, тот же ASUS_7652 и тот же маркер
+  `/data/local/tmp/network-switch-marker` в /data. Значит /data не
+  стирается.
+- После рестарта system_server телефон потерял ephemeral suggestion
+  (wifi6-wan0: list-suggestions пуст), из-за чего guard не
+  переподключал сеть. В `ensure` добавлено восстановление: если
+  `Wifi is not connected` и SSID нет в `cmd wifi list-suggestions`,
+  заново добавить suggestion и scan. Проверено через
+  `remove-suggestion` — через ~8 с suggestion восстановлен и телефон
+  снова подключён.
+- Ещё не перенесено из решения Паши: in-container init/сторож (сейчас
+  host-поток панели) и замер RAM/CPU. SIM после этого не трогали.

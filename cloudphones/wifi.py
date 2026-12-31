@@ -72,7 +72,7 @@ def image(android, google, root):
             shutil.copytree(ASSETS / "vendor", ctx / "vendor",
                             ignore=shutil.ignore_patterns("._*", ".DS_Store"))
             for name in ("vendor_hals.xml", "wpa_supplicant.rc", "wifi-iface-rro.apk",
-                         "mac80211_create_radios"):
+                         "mac80211_create_radios", "cloudphones-wan0.sh", "cloudphones-wan0.rc"):
                 shutil.copy2(ASSETS / name, ctx / name)
             (ctx / "Dockerfile").write_text(
                 "FROM %s\n"
@@ -80,7 +80,9 @@ def image(android, google, root):
                 "COPY vendor_hals.xml /vendor/etc/wifi/vendor_hals/redroid.xml\n"
                 "COPY wpa_supplicant.rc /vendor/etc/init/wpa_supplicant.android.rc\n"
                 "COPY wifi-iface-rro.apk /system/product/overlay/CloudphonesWifiIfaceRRO.apk\n"
-                "COPY mac80211_create_radios /vendor/bin/mac80211_create_radios\n" % base,
+                "COPY mac80211_create_radios /vendor/bin/mac80211_create_radios\n"
+                "COPY cloudphones-wan0.sh /system/etc/cloudphones-wan0.sh\n"
+                "COPY cloudphones-wan0.rc /system/etc/init/cloudphones-wan0.rc\n" % base,
                 encoding="utf-8")
             run(["docker", "build", "-t", tag, str(ctx)], timeout=1800)
         finally:
@@ -90,6 +92,18 @@ def image(android, google, root):
 
 def _identity_path(name):
     return device.folder(name) / "wifi.json"
+
+
+# A phone's router should not always be a TP-Link.  Pick a vendor family
+# deterministically from the name hash, with a matching real router OUI.
+WIFI_VENDORS = (
+    ("tp-link", "TP-Link_%s", "50:c7:bf", "9c:e0:63"),
+    ("netgear", "NETGEAR%s", "a0:40:a0", "a4:2b:8c"),
+    ("asus", "ASUS_%s", "2c:4d:54", "04:d4:c4"),
+    ("keenetic", "Keenetic-%s", "50:ff:20", "cc:2d:e0"),
+    ("d-link", "D-Link_%s", "c8:d3:a3", "fc:ec:da"),
+    ("xiaomi", "Xiaomi_%s", "64:cc:2e", "8c:be:be"),
+)
 
 
 def identity(name):
@@ -102,10 +116,13 @@ def identity(name):
     except (OSError, ValueError):
         pass
     h = hashlib.sha256(name.encode("utf-8")).hexdigest()
+    vendor, pattern, router_oui, client_oui = WIFI_VENDORS[int(h[14:16], 16) % len(WIFI_VENDORS)]
+    suffix = h[-4:].upper()
     data = {
-        "ssid": "TP-Link_" + h[-4:].upper(),
-        "bssid": "50:c7:bf:" + ":".join((h[0:2], h[2:4], h[4:6])),
-        "mac": "9c:e0:63:" + ":".join((h[6:8], h[8:10], h[10:12])),
+        "vendor": vendor,
+        "ssid": pattern % suffix,
+        "bssid": router_oui + ":" + ":".join((h[0:2], h[2:4], h[4:6])),
+        "mac": client_oui + ":" + ":".join((h[6:8], h[8:10], h[10:12])),
         "channel": (1, 6, 11)[int(h[12:14], 16) % 3],
         "subnet": int(h, 16) % 254 + 1,       # wifi1-radio -> 192.168.94.0/24
         "host": 1,
@@ -154,6 +171,16 @@ def _booted(name):
 def _interfaces(name):
     out = _dsh(name, "ls /sys/class/net 2>/dev/null", 10).stdout.split()
     return {x for x in out if x.startswith("wlan")}
+
+
+def _uplink(name):
+    """Return the phone's internet-facing interface.
+
+    New Wi-Fi images rename eth0 to wan0 in early-boot so Android/netd hides
+    Ethernet; older images and images without the rename helper still use eth0.
+    """
+    out = _dsh(name, "ls /sys/class/net 2>/dev/null", 10).stdout.split()
+    return "wan0" if "wan0" in out else "eth0"
 
 
 def _prefix(data):
@@ -253,19 +280,18 @@ def _setup(name, data, pid):
     prefix = _prefix(data)
     _ns(pid, "/usr/sbin/ip", "addr", "add", prefix + "." + str(data["host"]) + "/24", "dev", "wlan1")
     _ns(pid, "/usr/sbin/ip", "link", "set", "wlan1", "up")
+    up = _uplink(name)
     _dsh(name, "echo 1 > /proc/sys/net/ipv4/ip_forward; "
-               "iptables -I FORWARD 1 -i wlan0 -o eth0 -j ACCEPT; "
-               "iptables -I FORWARD 1 -i eth0 -o wlan0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; "
-               "iptables -t nat -I POSTROUTING 1 -s %s.0/24 -o eth0 -j MASQUERADE" % prefix, 30)
+               f"iptables -I FORWARD 1 -i wlan0 -o {up} -j ACCEPT; "
+               f"iptables -I FORWARD 1 -i {up} -o wlan0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; "
+               f"iptables -t nat -I POSTROUTING 1 -s {prefix}.0/24 -o {up} -j MASQUERADE", 30)
     cfg_h, cfg_d = _write_configs(name, data)
     _ns(pid, "/usr/sbin/hostapd", "-B", cfg_h, "-P", "/tmp/%s-ap.pid" % name, "-f", "/tmp/%s-ap.log" % name,
         timeout=30)
     time.sleep(1)
     _ns(pid, "/usr/sbin/dnsmasq", "--conf-file=" + cfg_d, timeout=30)
     time.sleep(1)
-    _dsh(name, "cmd wifi add-suggestion %s open; "
-               "cmd wifi network-suggestions-set-user-approved com.android.shell yes"
-               % shlex.quote(data["ssid"]), 20)
+    _suggest(name, data)
     _dsh(name, "cmd wifi set-wifi-enabled enabled; sleep 2; cmd wifi start-scan; sleep 4", 40)
 
 
@@ -275,20 +301,28 @@ def _assert_route(name, pid):
     if not idx.isdigit():
         return
     table = str(int(idx) + 1000)
-    _ns(pid, "/usr/sbin/ip", "route", "add", "10.77.0.0/24", "dev", "eth0", "scope", "link", "table", table)
-    _ns(pid, "/usr/sbin/ip", "route", "replace", "default", "via", "10.77.0.1", "dev", "eth0", "table", table)
+    up = _uplink(name)
+    _ns(pid, "/usr/sbin/ip", "route", "add", "10.77.0.0/24", "dev", up, "scope", "link", "table", table)
+    _ns(pid, "/usr/sbin/ip", "route", "replace", "default", "via", "10.77.0.1", "dev", up, "table", table)
 
 
 def _ensure_nat(name, data):
     """Restore forwarding/NAT after kernel table modules were (re)loaded."""
     prefix = _prefix(data)
+    up = _uplink(name)
     _dsh(name,
-         "iptables -C FORWARD -i wlan0 -o eth0 -j ACCEPT 2>/dev/null || "
-         "iptables -I FORWARD 1 -i wlan0 -o eth0 -j ACCEPT; "
-         "iptables -C FORWARD -i eth0 -o wlan0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || "
-         "iptables -I FORWARD 1 -i eth0 -o wlan0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; "
-         "iptables -t nat -C POSTROUTING -s %s.0/24 -o eth0 -j MASQUERADE 2>/dev/null || "
-         "iptables -t nat -I POSTROUTING 1 -s %s.0/24 -o eth0 -j MASQUERADE" % (prefix, prefix), 30)
+         f"iptables -C FORWARD -i wlan0 -o {up} -j ACCEPT 2>/dev/null || "
+         f"iptables -I FORWARD 1 -i wlan0 -o {up} -j ACCEPT; "
+         f"iptables -C FORWARD -i {up} -o wlan0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || "
+         f"iptables -I FORWARD 1 -i {up} -o wlan0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; "
+         f"iptables -t nat -C POSTROUTING -s {prefix}.0/24 -o {up} -j MASQUERADE 2>/dev/null || "
+         f"iptables -t nat -I POSTROUTING 1 -s {prefix}.0/24 -o {up} -j MASQUERADE", 30)
+
+
+def _suggest(name, data):
+    _dsh(name, "cmd wifi add-suggestion %s open; "
+               "cmd wifi network-suggestions-set-user-approved com.android.shell yes"
+               % shlex.quote(data["ssid"]), 20)
 
 
 def ensure(name):
@@ -310,6 +344,12 @@ def ensure(name):
     if "Wifi is disabled" in st:
         _dsh(name, "cmd wifi set-wifi-enabled enabled", 20)
     elif "Wifi is not connected" in st:
+        # A system restart can forget ephemeral suggestions while the AP and
+        # wlan interfaces survive; without the suggestion Android never
+        # connects again. Re-add it in that case.
+        suggestions = _dsh(name, "cmd wifi list-suggestions", 20).stdout
+        if data["ssid"] not in suggestions:
+            _suggest(name, data)
         _dsh(name, "cmd wifi start-scan", 20)
     return False
 

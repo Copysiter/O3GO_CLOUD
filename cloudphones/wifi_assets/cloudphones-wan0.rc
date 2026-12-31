@@ -1,0 +1,10 @@
+# Runs in early-boot, before netd, so NetworkInterface never sees eth0.
+service cloudphones-wan0 /system/bin/sh /system/etc/cloudphones-wan0.sh
+    class core
+    user root
+    group root
+    oneshot
+    disabled
+
+on early-boot
+    start cloudphones-wan0
