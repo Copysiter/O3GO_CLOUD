@@ -339,6 +339,18 @@ def _kill_old(data):
         _run(["pkill", "-KILL", "-f", pat], 10)
 
 
+def cleanup(name):
+    """Stop host Wi-Fi daemons for a phone that is leaving Wi-Fi or being removed."""
+    try:
+        data = json.loads(_identity_path(name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(data, dict) or not data.get("hostapd_conf") or not data.get("dnsmasq_conf"):
+        return False
+    _kill_old(data)
+    return True
+
+
 def _setup(name, data, pid):
     _kill_old(data)
     _dsh(name, "cmd wifi set-wifi-enabled disabled", 20)

@@ -643,3 +643,62 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   пересоздавать hostapd/dnsmasq в netns контейнера, работает без
   пересборки образа и переживает рестарт system_server. In-container
   init лучше только для самодостаточного образа без панели.
+
+### 31.12, 17:15 — исправление утечки host-демонов
+
+- Добавлен `wifi.cleanup(name)`: читает сохранённый identity и делает
+  `_kill_old` (hostapd/dnsmasq этого телефона). Вызывается из
+  `turn_off`, `restart`, `_remove`, `_reset` и `_recreate`; то есть
+  при выключении Wi‑Fi, остановке, пересоздании, сбросе и удалении.
+- Проверка на `wifi7-sim`: после `wifi=false` образ magisk, процессов
+  `wifi7-sim.(hostapd|dnsmasq)` 0; после `wifi=true` снова ровно 2,
+  boot=1, Wi‑Fi подключён `Xiaomi_AB2C`. Значит cleanup не ломает
+  повторное включение.
+- Тесты после изменения: `fleet_test`, `recovery_test`, `checks_test`,
+  `archive_test`, `auth_test`, `docs_test` — OK. `cp_test` (с
+  аргументом `cloudphones`) прошёл все PASS-строки, но завершился
+  `UI NOT TESTED: no playwright` — UI-часть в этом окружении не
+  запускалась.
+
+### WPA2 — что нашёл в интернете
+
+Текущая ошибка: `WPA: Start group state machine ...` → `nl80211: NEW_KEY`
+→ `broadcast key` → `kernel reports: key addition failed` →
+`set_key failed; err=-2` на BSS start, до появления станции.
+
+- `mac80211_hwsim` штатно используется с hostapd/wpa_supplicant для
+  WPA2-PSK: это прямо написано в [документации ядра](https://docs.kernel.org/networking/mac80211_hwsim/mac80211_hwsim.html),
+  а в hostap есть [WPA2-Personal hwsim-тесты](https://git.w1.fi/cgit/hostap/tree/tests/hwsim/test_ap_psk.py).
+  Значит hwsim в принципе поддерживает WPA2.
+- Есть свежий воспроизводимый lab ровно на Ubuntu 24.04 / kernel 6.8 /
+  hostapd 2.10 / hwsim + namespace:
+  [cpeter6456/My-Wi-Fi-Driver-Debug-Lab](https://github.com/cpeter6456/My-Wi-Fi-Driver-Debug-Lab).
+  Он работает с конфигом `wpa=2`, `wpa_key_mgmt=WPA-PSK`,
+  `rsn_pairwise=CCMP`, `ieee80211n=1`, `wmm_enabled=1`; **без
+  `bssid=`, `country_code=` и без `wpa_pairwise=CCMP`**. Наш
+  fail-конфиг содержал `bssid=`, `country_code=US` и `wpa_pairwise=CCMP`.
+  Это первый кандидат на проверку: повторить минимальный рабочий
+  конфиг и убрать лишние строки.
+- `nl80211: Don't ignore when SET_KEY returns ENOENT` (hostapd commit
+  [9757f18](https://git.w1.fi/cgit/hostap/commit/?id=9757f18db41dd8504361e141050b7b59c4803413))
+  сделал такие `-ENOENT` фатальными в hostapd 2.10. Раньше они
+  игнорировались. То есть мы можем видеть давно существовавшую
+  проблему драйвера/порядка, которая теперь валит интерфейс.
+- `hostapd: Restore the flow of set beacon and WPA key init` (commit
+  [f8931fc](https://git.w1.fi/cgit/hostap/commit/?id=f8931fcbafc8889ef96615593d26964cb60910c3),
+  2023) чинит legacy-драйверы, которым нужен `SET_BEACON` до initial
+  GTK. Наш лог уже показывает «Delay group state machine start until
+  Beacon frames have been configured» и Set beacon до WPA init, поэтому
+  это вероятно не наш случай (но проверить hostapd 2.11+ стоит).
+- Большинство свежих обсуждений `key addition failed` — это AP-side
+  FT (802.11r): mac80211 отбивает PTK до ASSOC, есть патч
+  [ft: defer PTK installation for unassociated AP clients](https://patchwork.ozlabs.org/project/hostap/patch/20261114094314.1010920-1-ooonea@gmail.com/).
+  У нас `802.11r`/FT не включён, ошибка происходит на initial GTK до
+  клиента — эта ветка к нам не относится.
+- Следующие проверки по приоритету: (1) точный минимальный hostapd
+  конфиг из рабочего lab (без bssid/country/wpa_pairwise) на нашем
+  hwsim; (2) то же на радио, созданном host `modprobe radios=2`, а не
+  `mac80211_create_radios`, чтобы отделить helper/namespace;
+  (3) смотреть `dmesg`/trace mac80211 вокруг `NL80211_CMD_NEW_KEY`;
+  (4) попробовать hostapd 2.11/main или WPA3, если минимальный конфиг
+  всё равно падает.

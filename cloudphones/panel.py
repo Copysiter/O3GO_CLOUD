@@ -157,12 +157,14 @@ def turn_off(name):
     notes.pop(name, None)
     traffic.forget(name)   # recording ends with Android, the old status would be wrong
     run(["docker", "stop", f"cp-{name}"])
+    wifi.cleanup(name)
 
 
 def restart(name):
     device.ready.discard(name)
     device.addresses.pop(name, None)
     run(["docker", "stop", f"cp-{name}"])
+    wifi.cleanup(name)
     turn_on(name)
 
 
@@ -268,6 +270,7 @@ def _remove(name):
     device.ready.discard(name)
     device.addresses.pop(name, None)
     run(["docker", "rm", "-f", f"cp-{name}"])
+    wifi.cleanup(name)
     proxies.clear(port)
     shutil.rmtree(device.DATA / name)
     shutil.rmtree(device.STATE / name, ignore_errors=True)
@@ -290,6 +293,7 @@ def _reset(name):
     device.ready.discard(name)
     device.addresses.pop(name, None)
     run(["docker", "rm", "-f", f"cp-{name}"])
+    wifi.cleanup(name)
     shutil.rmtree(device.DATA / name)
     for mark in ("key", "apps", "certs", "settings", "prepared", "home-installed"):
         (device.folder(name) / mark).unlink(missing_ok=True)
@@ -308,6 +312,7 @@ def _recreate(name, image, view):
     on = phone["wanted"]
     if phone["state"] == "running":
         turn_off(name)
+    wifi.cleanup(name)
     device.ready.discard(name)
     device.addresses.pop(name, None)
     run(["docker", "rename", f"cp-{name}", f"old-{name}"])   # kept until the new one exists
