@@ -37,7 +37,7 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   `nl80211: NEW_KEY`, `kernel reports: key addition failed`,
   `set_key failed; err=-2`. Значит, это не особенность Ubuntu-сборки
   hostapd. После теста восстановили open AP через maintainer.
-- [x] **SIM/сотовый слой.** Добавить `TelephonyManager`-хуки (как в
+- [~] **SIM/сотовый слой.** Добавить `TelephonyManager`-хуки (как в
   `wifi3-hooks`): feature-флаги, оператор страны прокси (для TG —
   Togo Cell `61501`), `sim_state=READY`, LTE. Не подменять сам Wi-Fi —
   настоящий Wi-Fi остаётся.
@@ -47,6 +47,11 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   `telephony_feature=true`, `network_operator=61503`, `sim_state=5`,
   Wi-Fi остался настоящим (`active_interface=wlan0`). Для будущего
   пересоздания собран образ `cloudphones/exp:13-google-root-wifi-sim`.
+  *Важно 31.12:* это видно **app-UID зонду**, но Android Settings
+  (`com.android.settings`, uid 1000) показывает **No SIM** — redro
+  telephony-хуки закрыты UID-гейтом `UserHandle.isApp` и не действуют
+  на системный UID. Для SIM в UI нужен отдельный SubscriptionManager-
+  слой (см. журнал 11:10–11:27).
 - [ ] **Скрыть `wan0`.** `eth0→wan0` убирает Ethernet из netd, но
   `NetworkInterface.getNetworkInterfaces()` / `getifaddrs()` всё ещё видят
   `wan0`. Проверить и закрыть: отдельный namespace/фильтр app-UID интерфейсов.
@@ -486,3 +491,30 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   репозиторий оно не входит (новые телефоны создают конфиги сами).
   Архив/восстановление wifi-метаданных не проверено; WPA2 и скрытие
   интерфейсов остаются нерешёнными.
+
+### 31.12, 11:10–11:27 — попытка показать SIM в Android Settings UI
+
+- Прямо проверил UI `wifi1-radio`: Settings → Network & internet →
+  **Calls & SMS = No SIM**. При этом app-UID зонд видит SIM
+  (`telephony_feature=true`, Moov Togo). Причина: Settings работает
+  под **uid 1000**, а redro telephony-гейт `UserHandle.isApp(uid)`
+  пускает только app UID.
+- Эксперименты в `framework.jar` на wifi1:
+  1) гейт разрешён для uid 1000 → Settings всё ещё No SIM;
+  2) fake `SubscriptionManager.getActiveSubscriptionInfoList()` с одним
+     `SubscriptionInfo` (id 1, Moov Togo) → «No SIM» исчез, появилось
+     `Calls & SMS (Temporarily unavailable)`;
+  3) `ServiceState.getState()`/`getDataRegistrationState()` = 0,
+     `TelephonyManager.getServiceState()` = новый ServiceState →
+     подстрочник исчез, но SIMs осталось серым, оператора в UI нет;
+  4) default voice/data/sms subId=1, `isActiveSubscriptionId=true`,
+     `SubscriptionInfo.getDisplayName/getCarrierName` = Moov Togo —
+     подстрочник так и не появился.
+- По пути был smali verification error (move-result-object после void
+  конструктора SubscriptionInfo) — system_server падал; исправлено.
+  После ревёрта к рабочему `framework.before-gate-test.jar` wifi1
+  снова VALIDATED, ping ок. Экспериментальные JAR остались только в
+  `/data/local/tmp` wifi1, штатный образ и setup.sh их не получали.
+- Итог: SIM в Android Settings UI пока НЕ видна; есть только app-UID
+  хуки. Нужен более полный fake subscription/telephony слой или
+  отдельный SIM-индикатор в UI панели.
