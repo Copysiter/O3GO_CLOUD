@@ -622,3 +622,24 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
 - Образ с полным SIM/RSSI: `cloudphones/wifi:13-x86_64-d10089ec52b8`.
   `wifi7-sim` и `wifi5-e2e` переключены на него; Wi‑Fi подключён
   (`Xiaomi_AB2C` / `TP-Link_070D`). `wifi6-wan0` остался на f6a-образе.
+
+### 31.12, 16:50 — RAM/CPU замер и сторож
+
+- Замер на одном и том же `wifi7-sim` (то же /data), 30-секундные
+  выборки после загрузки:
+  - Wi‑Fi ON: cgroup total 939.3 MiB (anon 700.6, file 80.5,
+    kernel 158.2), CPU 2.9% одного ядра; hostapd+dnsmasq 5.35 MiB RSS.
+  - Wi‑Fi OFF (обычный magisk-образ): 859.3 MiB (anon 651.8, file
+    50.0, kernel 157.5), CPU 1.1% одного ядра.
+  - Разница: **+80.0 MiB total cgroup** (+48.8 anon, +30.5 file) и
+    **+1.8 п.п. одного ядра**; с hostapd/dnsmasq ≈ **+85 MiB**.
+    Замер разовый, погрешность есть; у Паши было ~22 МБ (методика
+    сравнения неизвестна).
+- Обнаружено: после переключения Wi‑Fi→Ethernet hostapd/dnsmasq для
+  этого телефона остаются жить на хосте (`wifi.ensure` их не гасит).
+  При замере baseline их убил вручную. Нужен cleanup при выключении.
+- Сторож: для этой архитектуры host-поток панели + nsenter лучше
+  in-container init: он может менять iptables/NAT/маршруты и
+  пересоздавать hostapd/dnsmasq в netns контейнера, работает без
+  пересборки образа и переживает рестарт system_server. In-container
+  init лучше только для самодостаточного образа без панели.
