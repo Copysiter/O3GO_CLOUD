@@ -368,3 +368,23 @@ Ethernet переименованием до netd, свой SSID/BSSID/MAC/ка�
   страницу со строкой «Сеть: Wi-Fi»; `node --check` встроенного
   скрипта — OK.
 - `tests/fleet_test.py` и `recovery_test.py` после этого — OK.
+
+### 31.12, 01:24–01:27 — попытка реального нового Wi‑Fi-телефона
+
+- Через `panel.create` создан включённый `wifi5-e2e` (порт 5616) на
+  новом образе `cloudphones/wifi:13-x86_64-c5df1a18d841`, с
+  Google+Magisk, `settings={'wifi': True, 'by_proxy': True}` и
+  единственным свободным пулом-прокси (`pool.listing()` показывал
+  `phones: []`).
+- Контейнер поднялся, но Android не загрузился: `sys.boot_completed`
+  пуст, `SurfaceFlinger` циклически падает в
+  `EGL_Initialize` / `libGLESv2_angle.so` (EGL-лог), в netns только
+  `eth0`/`lo`. `wifi.ensure` поэтому не стартовала. Аргументы
+  контейнера и Screen/device-profile совпадают с работающим wifi1.
+- Причина EGL-краша не установлена. На хосте одновременно 7
+  Android-контейнеров (3 wifi + dev-google/dev-cert/phone-297), нельзя
+  исключить ресурсную конкуренцию GPU/ANGLE. Тестовый контейнер
+  `wifi5-e2e` удалён через `panel.delete`; три wifi-телефона на месте.
+- Следующий шаг: повторить запуск нового Wi‑Fi-телефона в менее
+  загруженный момент или сравнить его EGL-лог с работающим wifi1;
+  настоящий e2e нового телефона пока НЕ подтверждён.
