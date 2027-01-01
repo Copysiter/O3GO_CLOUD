@@ -364,8 +364,18 @@ def cleanup(name):
     return True
 
 
+def _load_hwsim():
+    """Load the hwsim module if an older host setup did not persist it."""
+    if list(Path("/sys/class/ieee80211").glob("phy*")):
+        return
+    result = _run(["modprobe", "mac80211_hwsim"], 30)
+    if result.returncode:
+        raise RuntimeError("modprobe mac80211_hwsim: " + result.stderr.strip()[-200:])
+
+
 def _setup(name, data, pid):
     _kill_old(data)
+    _load_hwsim()
     _dsh(name, "cmd wifi set-wifi-enabled disabled", 20)
     _dsh(name, "for n in /sys/class/net/wlan*; do [ -e \"$n\" ] || continue; "
                "iw dev \"${n##*/}\" del 2>/dev/null; done", 30)
